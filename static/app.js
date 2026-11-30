@@ -608,10 +608,39 @@ async function refreshCK() {
   } catch { $("ckInfo").textContent = "CK 读取失败"; }
 }
 
-// App 扫码：用户粘贴 App 分享链接
+// 直接生成二维码（主入口）：用 QQ 音乐 / QQ / 微信 App 扫
+async function genQrCode() {
+  $("qrMsg").textContent = "生成中…"; $("qrImg").style.display = "none";
+  clearInterval(state.qrTimer); clearInterval(state.qrAppTimer);
+  try {
+    const data = await api("/qr/create");
+    $("qrImg").src = data.png;
+    $("qrImg").style.display = "block";
+    $("qrMsg").textContent = "用 QQ 音乐 App 扫码，然后点「确认」";
+    const qrcode_id = data.qrcode_id;
+    state.qrTimer = setInterval(async () => {
+      try {
+        const r = await api(`/qr/status?qrcode_id=${encodeURIComponent(qrcode_id)}`);
+        if (r.state === "ok") {
+          clearInterval(state.qrTimer);
+          $("qrMsg").textContent = `✅ 登录成功，账号：${r.uin}`;
+          await refreshCK();
+          setTimeout(() => closeModal("qrModal"), 900);
+        } else if (r.state === "scanned") {
+          $("qrMsg").textContent = `📱 已扫码（${r.nick || ""}），请在 App 内点「确认」`;
+        } else if (["expired","error"].includes(r.state)) {
+          clearInterval(state.qrTimer);
+          $("qrMsg").textContent = r.state === "expired" ? "二维码已过期，请重新生成" : `错误：${r.msg || r.state}`;
+        }
+      } catch {}
+    }, 2200);
+  } catch (e) { $("qrMsg").textContent = `生成失败：${e.message}`; }
+}
+
+// 备用：粘贴 App 分享链接（老接口兼容，链接解析后走 app/poll）
 async function handleAppQr() {
   const link = $("appQrInput").value.trim();
-  if (!link) { toast("请先粘贴 App 分享的 y.qq.com 链接"); return; }
+  if (!link) { toast("请粘贴 App 扫码链接"); return; }
   try {
     const data = await api(`/qr/app/start?link=${encodeURIComponent(link)}`);
     const qrcode_id = data.qrcode_id;
@@ -629,38 +658,11 @@ async function handleAppQr() {
           $("qrMsg").textContent = "已扫码，请在 App 内确认…";
         } else if (r.state === "expired") {
           clearInterval(state.qrAppTimer);
-          $("qrMsg").textContent = "二维码已过期，请重新复制链接";
+          $("qrMsg").textContent = "二维码已过期";
         }
       } catch {}
     }, 2000);
   } catch (e) { $("qrMsg").textContent = `解析失败：${e.message}`; }
-}
-
-// 服务端生成二维码（手机 QQ 扫）
-async function genServerQr() {
-  $("qrMsg").textContent = "生成中…"; $("qrImg").style.display = "none";
-  clearInterval(state.qrTimer);
-  try {
-    const data = await api("/qr/start");
-    $("qrImg").src = data.png; $("qrImg").style.display = "block";
-    $("qrMsg").textContent = "用手机 QQ 扫码并确认";
-    state.qrTimer = setInterval(async () => {
-      try {
-        const r = await api(`/qr/poll?token=${encodeURIComponent(data.token)}`);
-        if (r.state === "ok") {
-          clearInterval(state.qrTimer);
-          $("qrMsg").textContent = `✅ 登录成功：${r.uin}`;
-          await refreshCK();
-          setTimeout(() => closeModal("qrModal"), 700);
-        } else if (r.state === "scanned") {
-          $("qrMsg").textContent = "已扫码，请在手机上确认";
-        } else if (["expired","login_failed","scanned_no_token"].includes(r.state)) {
-          clearInterval(state.qrTimer);
-          $("qrMsg").textContent = r.msg || `失败：${r.state}`;
-        }
-      } catch {}
-    }, 2200);
-  } catch (e) { $("qrMsg").textContent = `获取失败：${e.message}`; }
 }
 
 /* ───────── modal ───────── */
@@ -725,7 +727,7 @@ function bindEvents() {
   document.addEventListener("click", e => { if (!e.target.closest(".search-wrap")) $("suggestions").classList.remove("open"); });
   $("qrOpenBtn").addEventListener("click", () => { openModal("qrModal"); });
   $("appQrSubmit").addEventListener("click", handleAppQr);
-  $("genQrBtn").addEventListener("click", genServerQr);
+  $("genQrBtn").addEventListener("click", genQrCode);
   $("bindBtn").addEventListener("click", () => openModal("bindModal"));
   $("ckSave").addEventListener("click", async () => {
     try {

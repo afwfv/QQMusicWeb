@@ -781,6 +781,104 @@ def finish_qr_login(m: qqmobile.QqMobileLogin) -> Dict[str, Any]:
     return {"state": "scanned_no_token", "msg": "没有取到 openid/access_token"}
 
 
+@app.get("/qr/create")
+def qr_create() -> Dict[str, Any]:
+    """服务端直接生成 QQ 音乐扫码登录二维码（无需 App 分享链接）。
+    
+    流程：
+    1. 调 CreateQRCode → 拿 qrcodeID + PNG
+    2. 把 PNG 展示给用户
+    3. 用户用 QQ/微信/QQ音乐 App 扫码确认
+    4. 前端轮询 /qr/status?qrcode_id=... 直到 confirmed → 拿到 musickey
+    """
+    UA_WEB = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/537.36"
+    body = {
+        "comm": {},
+        "req_0": {
+            "module": "music.login.LoginServer",
+            "method": "CreateQRCode",
+            "param": {"tmeAppID": "qqmusic", "ct": 11, "cv": 13020508}
+        }
+    }
+    try:
+        r = requests.post("https://u.y.qq.com/cgi-bin/musicu.fcg", json=body,
+                          headers={"User-Agent": UA_WEB, "Referer": "https://y.qq.com/"}, timeout=12)
+        d = (r.json().get("req_0") or {}).get("data") or {}
+    except Exception as exc:
+        raise HTTPException(502, f"创建二维码失败：{exc}")
+    qrcode_id = d.get("qrcodeID") or ""
+    qr_png = d.get("qrcode") or ""
+    if not qrcode_id:
+        raise HTTPException(502, "服务端未返回 qrcodeID")
+    return {"qrcode_id": qrcode_id, "png": qr_png, "expires_in": d.get("expiresIn", 900)}
+
+
+@app.get("/qr/status")
+def qr_status(qrcode_id: str) -> Dict[str, Any]:
+    """轮询二维码状态。
+    
+    返回 state:
+      waiting   → 未扫
+      scanned   → 已扫，等用户在 App 确认
+      confirmed → 确认，CK 已入库
+      expired   → 二维码超时
+      error     → 请求失败
+    """
+    UA_WEB = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/537.36"
+    body = {
+        "comm": {},
+        "req_0": {
+            "module": "music.login.LoginServer",
+            "method": "GetQRCodeStatus",
+            "param": {"tmeAppID": "qqmusic", "qrcodeID": qrcode_id}
+        }
+    }
+    try:
+        r = requests.post("https://u.y.qq.com/cgi-bin/musicu.fcg", json=body,
+                          headers={"User-Agent": UA_WEB, "Referer": "https://y.qq.com/"}, timeout=12)
+        d = (r.json().get("req_0") or {}).get("data") or {}
+    except Exception as exc:
+        return {"state": "error", "msg": str(exc)}
+
+    info = d.get("info") or {}
+    status = info.get("status", "waiting")  # waiting / scaned / confirmed / cancelled / expired
+
+    if status == "confirmed":
+        scan_user = info.get("scanUser") or {}
+        openid = scan_user.get("openid") or ""
+        access_token = scan_user.get("accessToken") or ""
+        music_id = scan_user.get("musicId") or ""
+        # 用 openid/access_token 换 musickey
+        result = music_login(2, "music.login.LoginServer", "Login",
+                             {"openid": openid, "access_token": access_token, "loginMode": 2})
+        if result.get("state") == "ok":
+            set_bind(result["uin"], result.get("cookies") or {})
+            return {"state": "ok", "uin": result["uin"]}
+        # fallback: token 字段有时直接含 musickey
+        token_str = d.get("token") or ""
+        if token_str and isinstance(token_str, str):
+            # token 是 JSON 字符串
+            try:
+                token_data = json.loads(token_str)
+                uin = str(token_data.get("musicid") or token_data.get("str_musicid") or music_id or "")
+                key = token_data.get("musickey") or ""
+                if uin and key:
+                    cookies = {"uin": "o" + uin, "qqmusic_key": key, "qm_keyst": key,
+                               "openid": openid, "access_token": access_token}
+                    set_bind(uin, cookies)
+                    return {"state": "ok", "uin": uin}
+            except Exception:
+                pass
+        return {"state": "confirmed_no_key", "msg": "已确认但无法拿到 musickey", "music_id": music_id}
+
+    state_map = {
+        "waiting": "waiting", "scaned": "scanned",
+        "cancelled": "expired", "expired": "expired"
+    }
+    return {"state": state_map.get(status, "waiting"), "raw_status": status,
+            "nick": (info.get("scanUser") or {}).get("nick", "")}
+
+
 @app.get("/qr/app/start")
 def qr_app_start(link: str = "") -> Dict[str, Any]:
     """解析 App 分享的扫码链接，提取 qrcode_id，返回给前端轮询。
@@ -836,6 +934,9 @@ def qr_app_poll(qrcode_id: str) -> Dict[str, Any]:
     state_map = {0: "waiting", 1: "scanned", 2: "waiting", 3: "expired"}
     return {"state": state_map.get(scan_state, "waiting"), "scanState": scan_state,
             "code": node.get("code"), "msg": data.get("msg") or ""}
+
+
+@app.get("/qr/start")
 def qr_start() -> Dict[str, Any]:
     if os.environ.get("QQM_QR_VIA", "server") == "device":
         data = qqdevice.start()

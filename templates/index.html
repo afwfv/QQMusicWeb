@@ -120,15 +120,15 @@
   <div class="mc">
     <button class="mc-close" data-close="qrModal">×</button>
     <h3>扫码登录</h3>
-    <!-- app link input -->
+    <img id="qrImg" src="" alt="二维码" style="display:none;border-radius:12px;padding:8px;background:#fff;width:200px">
+    <p id="qrMsg" style="min-height:40px;font-size:13px;color:var(--muted)">点击「生成二维码」</p>
+    <button id="genQrBtn" class="mc-btn" style="margin-bottom:12px">📱 生成二维码（QQ音乐扫）</button>
+    <hr style="border-color:var(--line);margin:12px 0">
+    <p style="font-size:12px;color:var(--muted);margin:0 0 8px">或粘贴 App 分享的扫码链接</p>
     <div class="qr-link-wrap">
-      <input id="appQrInput" type="text" placeholder="粘贴 App 分享的 y.qq.com 扫码链接">
+      <input id="appQrInput" type="text" placeholder="https://c6.y.qq.com/base/fcgi-bin/u?__=...">
       <button id="appQrSubmit">解析</button>
     </div>
-    <p style="color:var(--muted);font-size:12px;margin-bottom:14px">或生成服务端二维码（手机 QQ 扫）</p>
-    <img id="qrImg" src="" alt="二维码" style="display:none">
-    <p id="qrMsg">点击「生成二维码」</p>
-    <button id="genQrBtn" class="mc-btn" style="margin-top:8px">生成二维码</button>
   </div>
 </div>
 
