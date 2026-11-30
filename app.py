@@ -781,6 +781,120 @@ def finish_qr_login(m: qqmobile.QqMobileLogin) -> Dict[str, Any]:
     return {"state": "scanned_no_token", "msg": "没有取到 openid/access_token"}
 
 
+_PTQR: Dict[str, Any] = {}  # token -> {sess, qrsig, ptqrtoken}
+
+
+def _hash33(s: str) -> int:
+    e = 0
+    for c in s:
+        e = (e * 33 + ord(c)) & 0xFFFFFFFF
+    return e & 0x7FFFFFFF
+
+
+@app.get("/qr/ptqr/create")
+def ptqr_create() -> Dict[str, Any]:
+    """生成腾讯 ptqrshow 二维码，手机 QQ / QQ 音乐 App 均可扫。"""
+    UA_QQ = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36"
+    sess = requests.Session()
+    sess.headers.update({"User-Agent": UA_QQ, "Referer": "https://y.qq.com/"})
+    params = {
+        "appid": 549000912, "daid": 4, "style": 2, "login_text": "登录",
+        "hide_title_bar": 1, "hide_border": 1, "target": "self",
+        "s_url": "https://graph.qq.com/oauth2.0/login_jump",
+        "pt_no_auth": 1, "error": 0, "verify": "", "ch": 5002, "clientuin": 0
+    }
+    r = sess.get("https://ssl.ptlogin2.qq.com/ptqrshow", params=params, timeout=15)
+    if r.status_code != 200 or len(r.content) < 100:
+        raise HTTPException(502, "ptqrshow 返回异常")
+    cookies = {k: v for k, v in sess.cookies.items()}
+    qrsig = cookies.get("qrsig", "")
+    ptqrtoken = str(_hash33(qrsig))
+    token = secrets.token_urlsafe(12)
+    _PTQR[token] = {"sess": sess, "qrsig": qrsig, "ptqrtoken": ptqrtoken, "created": time.time()}
+    png_b64 = "data:image/png;base64," + base64.b64encode(r.content).decode()
+    return {"token": token, "png": png_b64}
+
+
+@app.get("/qr/ptqr/poll")
+def ptqr_poll(token: str) -> Dict[str, Any]:
+    """轮询 ptqrlogin 状态，确认后换取 musickey。"""
+    item = _PTQR.get(token)
+    if not item:
+        return {"state": "expired", "msg": "会话不存在，请重新生成"}
+    if time.time() - item["created"] > 300:
+        _PTQR.pop(token, None)
+        return {"state": "expired", "msg": "二维码已超时"}
+
+    sess = item["sess"]
+    ptqrtoken = item["ptqrtoken"]
+    poll_params = {
+        "login_sig": "", "ptqrtoken": ptqrtoken, "regmaster": "",
+        "pt_persist_data": 1, "pt_good_link": 0, "keyindex": 9,
+        "pt_login_type": 1, "u1": "https://graph.qq.com/oauth2.0/login_jump",
+        "ptlang": 2052, "from_ui": 1, "dumy": "",
+        "action": f"0-0-{int(time.time()*1000)}",
+        "js_ver": 10239, "js_type": 1,
+        "login_sig": ptqrtoken,
+        "appid": 549000912, "daid": 4
+    }
+    try:
+        r = sess.get("https://ssl.ptlogin2.qq.com/ptqrlogin",
+                     params=poll_params, timeout=12)
+        text = r.text
+    except Exception as exc:
+        return {"state": "error", "msg": str(exc)}
+
+    # ptqrlogin 返回格式: ptuiCB('65','0','', ...)
+    # code 66=等待 67=已扫 0=登录成功 65=过期
+    code_m = re.search(r"ptuiCB\('(\d+)'", text)
+    code = int(code_m.group(1)) if code_m else -1
+    redirect_url = ""
+    url_m = re.search(r"'(https?://[^']+)'", text)
+    if url_m:
+        redirect_url = url_m.group(1)
+
+    if code == 0:
+        # 拿到了 redirect_url，含 code/access_token/openid
+        # 步骤：用 openid+access_token 换 musickey
+        for key, val in [("code", ""), ("access_token", ""), ("openid", "")]:
+            pass
+        try:
+            r2 = sess.get(redirect_url, timeout=15, allow_redirects=True)
+            final = r2.url + " " + r2.text[:500]
+        except Exception:
+            final = redirect_url
+
+        openid = query_value(final, "openid")
+        access_token = query_value(final, "access_token")
+        code_val = query_value(final, "code")
+
+        result: Dict[str, Any] = {}
+        if openid and access_token:
+            result = music_login(2, "music.login.LoginServer", "Login",
+                                 {"openid": openid, "access_token": access_token, "loginMode": 2})
+        elif code_val:
+            result = music_login(1, "QQConnectLogin.LoginServer", "QQLogin", {"code": code_val})
+
+        if result.get("state") == "ok":
+            set_bind(result["uin"], result.get("cookies") or {})
+            _PTQR.pop(token, None)
+            return {"state": "ok", "uin": result["uin"]}
+
+        return {"state": "confirmed_no_key",
+                "msg": "已确认但换 key 失败",
+                "redirect": redirect_url[:200],
+                "openid": openid[:20] if openid else "",
+                "has_access_token": bool(access_token)}
+
+    elif code == 67:
+        return {"state": "scanned", "msg": "已扫码，请在手机上点确认"}
+    elif code in (65, -1):
+        _PTQR.pop(token, None)
+        return {"state": "expired", "msg": "二维码已过期，请重新生成"}
+    else:
+        return {"state": "waiting", "code": code}
+
+
 @app.get("/qr/create")
 def qr_create() -> Dict[str, Any]:
     """服务端直接生成 QQ 音乐扫码登录二维码（无需 App 分享链接）。
@@ -797,7 +911,7 @@ def qr_create() -> Dict[str, Any]:
         "req_0": {
             "module": "music.login.LoginServer",
             "method": "CreateQRCode",
-            "param": {"tmeAppID": "qqmusic", "ct": 11, "cv": 13020508}
+            "param": {"tmeAppID": "management", "ct": 11, "cv": 13020508}
         }
     }
     try:
@@ -830,7 +944,7 @@ def qr_status(qrcode_id: str) -> Dict[str, Any]:
         "req_0": {
             "module": "music.login.LoginServer",
             "method": "GetQRCodeStatus",
-            "param": {"tmeAppID": "qqmusic", "qrcodeID": qrcode_id}
+            "param": {"tmeAppID": "management", "qrcodeID": qrcode_id}
         }
     }
     try:
@@ -846,30 +960,67 @@ def qr_status(qrcode_id: str) -> Dict[str, Any]:
     if status == "confirmed":
         scan_user = info.get("scanUser") or {}
         openid = scan_user.get("openid") or ""
-        access_token = scan_user.get("accessToken") or ""
-        music_id = scan_user.get("musicId") or ""
-        # 用 openid/access_token 换 musickey
-        result = music_login(2, "music.login.LoginServer", "Login",
-                             {"openid": openid, "access_token": access_token, "loginMode": 2})
-        if result.get("state") == "ok":
-            set_bind(result["uin"], result.get("cookies") or {})
-            return {"state": "ok", "uin": result["uin"]}
-        # fallback: token 字段有时直接含 musickey
+        access_token = scan_user.get("accessToken") or scan_user.get("accesstoken") or ""
+        oauth_code = scan_user.get("oauthCode") or info.get("oauthCode") or ""
         token_str = d.get("token") or ""
-        if token_str and isinstance(token_str, str):
-            # token 是 JSON 字符串
+
+        # 路径1：用 QRCodeLogin（官方 Web 页面用的方法）
+        body3 = {
+            "comm": {},
+            "req_0": {
+                "module": "music.login.LoginServer",
+                "method": "QRCodeLogin",
+                "param": {
+                    "qrcodeID": qrcode_id,
+                    "tmeAppID": "management",
+                    "oauthCode": oauth_code,
+                    "redirectUri": "https://y.qq.com/m/client/qr_code_login/authorize.html",
+                    "token": token_str,
+                    "Appid": ""
+                }
+            }
+        }
+        try:
+            UA_WEB = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/537.36"
+            r3 = requests.post("https://u.y.qq.com/cgi-bin/musicu.fcg", json=body3,
+                               headers={"User-Agent": UA_WEB, "Referer": "https://y.qq.com/"}, timeout=15)
+            n3 = r3.json().get("req_0") or {}
+            d3 = n3.get("data") or {}
+            uin3 = str(d3.get("str_musicid") or d3.get("musicid") or "")
+            key3 = d3.get("musickey") or ""
+            if uin3 and key3:
+                cookies = {"uin": "o" + uin3, "qqmusic_key": key3, "qm_keyst": key3,
+                           "openid": openid, "access_token": access_token}
+                set_bind(uin3, cookies)
+                return {"state": "ok", "uin": uin3}
+        except Exception:
+            pass
+
+        # 路径2：openid + access_token → music.login.LoginServer.Login
+        if openid and access_token:
+            result = music_login(2, "music.login.LoginServer", "Login",
+                                 {"openid": openid, "access_token": access_token, "loginMode": 2})
+            if result.get("state") == "ok":
+                set_bind(result["uin"], result.get("cookies") or {})
+                return {"state": "ok", "uin": result["uin"]}
+
+        # 路径3：token 字段直接含 musickey
+        if token_str:
             try:
-                token_data = json.loads(token_str)
-                uin = str(token_data.get("musicid") or token_data.get("str_musicid") or music_id or "")
-                key = token_data.get("musickey") or ""
-                if uin and key:
-                    cookies = {"uin": "o" + uin, "qqmusic_key": key, "qm_keyst": key,
-                               "openid": openid, "access_token": access_token}
-                    set_bind(uin, cookies)
-                    return {"state": "ok", "uin": uin}
+                td = json.loads(token_str)
+                uin_t = str(td.get("musicid") or td.get("str_musicid") or "")
+                key_t = td.get("musickey") or ""
+                if uin_t and key_t:
+                    cookies = {"uin": "o" + uin_t, "qqmusic_key": key_t, "qm_keyst": key_t}
+                    set_bind(uin_t, cookies)
+                    return {"state": "ok", "uin": uin_t}
             except Exception:
                 pass
-        return {"state": "confirmed_no_key", "msg": "已确认但无法拿到 musickey", "music_id": music_id}
+
+        return {"state": "confirmed_no_key",
+                "msg": "已确认，但暂时无法拿到 musickey，请重试",
+                "debug": {"has_token": bool(token_str), "has_openid": bool(openid),
+                          "has_oauth": bool(oauth_code)}}
 
     state_map = {
         "waiting": "waiting", "scaned": "scanned",
