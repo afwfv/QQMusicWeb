@@ -32,6 +32,8 @@ import qqmusic_sdk as sdk  # noqa: E402
 import qqlogin  # noqa: E402
 import qqdevice  # noqa: E402
 import qqmobile  # noqa: E402
+import qqqr  # noqa: E402  （自研扫码协议：CreateQRCode + MQTT + Login）
+import threading  # noqa: E402
 
 try:
     import qrcode
@@ -1141,24 +1143,97 @@ def qqapi_status() -> Dict[str, Any]:
 
 @app.get("/qr/start")
 def qr_start(channel: str = "qqmusic") -> Dict[str, Any]:
-    """扫码登录：优先走 qq-music-api 后端（与 folia 同一套实现，三种通道）。
+    """扫码登录：自研协议实现（qqqr.py），不依赖第三方库。
 
-    channel: qqmusic(QQ音乐App) / qq(手机QQ) / wechat(微信)
+    ① CreateQRCode(comm ct=23,cv=0) → qrcodeID + PNG
+    ② 后台线程连 MQTT 订阅 management.qrcode_login/<id>
+    ③ 收到 cookies 事件 → ④ Login 换 musickey → 写库
     """
-    # 1) 首选：第三方 qq-music-api 后端
+    try:
+        cli = qqqr.QqClient()
+        qr = cli.create_qr()
+        qid = qr.get("qrcodeID") or ""
+        png = qr.get("png") or ""
+        if not qid or not png:
+            raise RuntimeError(f"CreateQRCode 无有效返回: code={qr.get('code')}")
+        if not png.startswith("data:"):
+            png = "data:image/png;base64," + png.split(",")[-1]
+
+        token = secrets.token_urlsafe(12)
+        sess = {
+            "qrcodeID": qid,
+            "status": "waiting",
+            "uin": None,
+            "error": None,
+            "created": time.time(),
+            "events": [],
+            "lock": threading.Lock(),
+        }
+        _QR[token] = sess
+
+        def on_event(ev):
+            t = ev.get("type")
+            with sess["lock"]:
+                sess["events"].append(t)
+            if t == "subscribed":
+                sess["status"] = "ready"
+            elif t == "scanned":
+                sess["status"] = "scanned"
+            elif t == "cookies":
+                ck = ((ev.get("payload") or {}).get("cookies") or {})
+                uin = ((ck.get("qqmusic_uin") or {}).get("value") or "")
+                mqtt_token = ((ck.get("qqmusic_key") or {}).get("value") or "")
+                if not uin or not mqtt_token:
+                    sess["status"] = "error"
+                    sess["error"] = "cookies 事件缺少 uin/token"
+                    return
+                try:
+                    node = cli.exchange(qid, uin, mqtt_token)
+                    d = node.get("data") or {}
+                    musickey = d.get("musickey") or ""
+                    real_uin = str(d.get("str_musicid") or d.get("musicid") or uin)
+                    if musickey:
+                        cookies = {"uin": "o" + real_uin, "qqmusic_key": musickey,
+                                   "qm_keyst": musickey}
+                        set_bind(real_uin, cookies)
+                        sess["status"] = "ok"
+                        sess["uin"] = real_uin
+                    else:
+                        sess["status"] = "error"
+                        sess["error"] = f"换凭证失败 code={node.get('code')}"
+                except Exception as exc:
+                    sess["status"] = "error"
+                    sess["error"] = str(exc)
+            elif t in ("canceled", "timeout"):
+                sess["status"] = "expired"
+            elif t == "loginFailed":
+                sess["status"] = "error"
+                sess["error"] = "上游登录失败"
+
+        def worker():
+            try:
+                qqqr.listen_events(qid, on_event, timeout=300)
+            except Exception as exc:
+                with sess["lock"]:
+                    if sess["status"] not in ("ok", "expired"):
+                        sess["status"] = "error"
+                        sess["error"] = str(exc)
+
+        threading.Thread(target=worker, daemon=True).start()
+        return {"token": token, "png": png, "via": "self", "channel": "qqmusic"}
+    except Exception as exc:
+        print(f"[qr] 自研通道失败，回退 qqapi: {exc}", flush=True)
+
+    # 兜底：第三方后端
     if QQAPI:
         try:
             k = requests.get(f"{QQAPI}/login/qr/key", timeout=20).json()
-            key = (k.get("data") or {}).get("key") or (k.get("data") or {}).get("unikey") or k.get("key")
-            if not key:
-                raise RuntimeError("qqapi 未返回 key")
+            key = (k.get("data") or {}).get("key") or (k.get("data") or {}).get("unikey")
             c = requests.get(f"{QQAPI}/login/qr/create",
                              params={"key": key, "qrimg": "true", "channel": channel},
                              timeout=30).json()
             data = c.get("data") or {}
             png = data.get("qrimg") or data.get("qrcode") or ""
-            if not png:
-                raise RuntimeError("qqapi 未返回二维码图片")
             if not png.startswith("data:"):
                 png = "data:image/png;base64," + png
             token = secrets.token_urlsafe(12)
@@ -1166,26 +1241,9 @@ def qr_start(channel: str = "qqmusic") -> Dict[str, Any]:
                           "created": time.time(), "done": False}
             return {"token": token, "png": png, "via": "qqapi", "channel": channel}
         except Exception as exc:
-            print(f"[qr] qqapi create failed: {exc}", flush=True)
+            print(f"[qr] qqapi 也失败: {exc}", flush=True)
 
-    # 2) 设备端通道
-    if os.environ.get("QQM_QR_VIA", "server") == "device":
-        data = qqdevice.start()
-        if not data.get("ok"):
-            raise HTTPException(502, data.get("error") or "手机端取码失败")
-        return {"token": data["token"], "png": data["png"], "via": "device"}
-
-    # 3) 兜底：自建 openmobile 通道
-    now = time.time()
-    for k2 in list(_QR):
-        if now - _QR[k2]["created"] > 300:
-            _QR.pop(k2, None)
-    session = qqmobile.QqMobileLogin()
-    png, _ = session.create()
-    token = secrets.token_urlsafe(12)
-    _QR[token] = {"session": session, "created": now, "done": False, "backend": "openmobile"}
-    return {"token": token, "png": "data:image/png;base64," + base64.b64encode(png).decode(),
-            "via": "mobile"}
+    raise HTTPException(502, "所有扫码通道都不可用")
 
 
 @app.get("/qr/poll")
@@ -1193,10 +1251,24 @@ def qr_poll(token: str) -> Dict[str, Any]:
     item = _QR.get(token)
     if not item:
         return {"state": "expired", "msg": "二维码会话不存在，请重新获取"}
+
+    # ── 自研通道 ──
+    if item.get("qrcodeID"):
+        st = item.get("status")
+        if st == "ok":
+            return {"state": "ok", "uin": item.get("uin")}
+        if st == "scanned":
+            return {"state": "scanned", "msg": "已扫码，请在手机上确认"}
+        if st == "expired":
+            return {"state": "expired", "msg": "二维码已过期，请重新生成"}
+        if st == "error":
+            return {"state": "error", "msg": item.get("error") or "登录失败"}
+        return {"state": "waiting"}
+
     if item.get("done"):
         return item["result"]
 
-    # ── qq-music-api 后端 ──
+    # ── qqapi 兜底 ──
     if item.get("backend") == "qqapi" and QQAPI:
         try:
             r = requests.get(f"{QQAPI}/login/qr/check", params={"key": item["key"]}, timeout=25)
@@ -1219,8 +1291,6 @@ def qr_poll(token: str) -> Dict[str, Any]:
             return {"state": "scanned", "msg": "已扫码，请在手机上确认"}
         if code == 800:
             return {"state": "expired", "msg": "二维码已过期，请重新生成"}
-        if code == 801:
-            return {"state": "waiting"}
         return {"state": "waiting", "code": code, "msg": body.get("message") or ""}
 
     # ── 设备端 ──
