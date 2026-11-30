@@ -124,28 +124,51 @@ function playAllBtns(songs) {
 /* ───────── views ───────── */
 async function showDiscover() {
   const wrap = div("");
+  // top bar: greeting (Style.pageTitle)
+  const top = div("home-top");
+  const greet = div("home-greet");
+  greet.textContent = greeting();
+  top.append(greet);
+  wrap.append(top);
+
+  // header block: 168px tall — daily hero (52%) + two 76px cards (48%)
+  const head = div("home-head");
+  const hero = div("qm-hero");
+  hero.innerHTML = `
+    <div class="qm-hero-row">
+      <div class="qm-hero-badge">♪</div>
+      <div class="qm-hero-title">每日推荐</div>
+    </div>
+    <div class="qm-hero-sub">每天推荐的新发行流行歌曲</div>
+    <div class="qm-btn qm-btn-sm">去听听</div>`;
+  hero.addEventListener("click", () => navigate("daily"));
+  head.append(hero);
+
+  const sideCol = div("qm-side");
+  const mkSide = (icon, title, sub, go) => {
+    const c = div("qm-side-card");
+    c.innerHTML = `
+      <div class="qm-side-badge">${icon}</div>
+      <div class="qm-side-text">
+        <div class="qm-side-title">${title}</div>
+        <div class="qm-side-sub">${sub}</div>
+      </div>
+      <div class="qm-side-arrow">›</div>`;
+    c.addEventListener("click", go);
+    return c;
+  };
+  sideCol.append(
+    mkSide("▤", "热门歌单", "全网热门歌单集合", () => navigate("square")),
+    mkSide("◎", "歌单漫游", "跟着心情随机漫游", () => navigate("radio"))
+  );
+  head.append(sideCol);
+  wrap.append(head);
+
   const grid = div("home-grid");
   const left = div(""); const right = div("");
   grid.append(left, right);
   wrap.append(grid);
   setContent(wrap);
-
-  // QueMusic-style hero cards (每日推荐 / 猜你喜欢)
-  const heroRow = div("hero-grid");
-  const h1 = div("hero");
-  h1.innerHTML = `<div class="hero-ico">♪</div>
-    <div class="hero-title">每日推荐</div>
-    <div class="hero-sub">根据你的口味，每天更新</div>
-    <div class="hero-go">去听听</div>`;
-  h1.addEventListener("click", () => navigate("daily"));
-  const h2 = div("hero");
-  h2.innerHTML = `<div class="hero-ico">◎</div>
-    <div class="hero-title">猜你喜欢</div>
-    <div class="hero-sub">私人电台 · 无限随机</div>
-    <div class="hero-go">开始播放</div>`;
-  h2.addEventListener("click", () => navigate("radio"));
-  heroRow.append(h1, h2);
-  left.append(heroRow);
 
   const [mine, rcpl, tops, rad, newest] = await Promise.allSettled([
     api("/api/my/playlists"),
