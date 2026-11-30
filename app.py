@@ -208,12 +208,17 @@ def _vkey_node(mid: str, media_mid: str, filename: str) -> Dict[str, Any]:
              "songmid": [mid], "songtype": [0], "uin": uin,
              "loginflag": 1, "platform": "20", "filename": [filename]}
     # 两个服务端实现都试，避免不同账号只支持其中一条。
+    last: Dict[str, Any] = {}
     for module, method in (("music.vkey.GetVkey", "UrlGetVkey"),
                            ("vkey.GetVkeyServer", "CgiGetVkey")):
         node = call_api(module, method, param, prefer_user=True)
-        if node:
+        if not node:
+            continue
+        last = node
+        rows = (node.get("data") or {}).get("midurlinfo") or []
+        if any(x.get("purl") for x in rows if isinstance(x, dict)):
             return node
-    return {}
+    return last
 
 
 def _vkey_info(node: Dict[str, Any]) -> tuple[Dict[str, Any], str, str]:
@@ -519,12 +524,67 @@ def my_fav(n: int = 500) -> Dict[str, Any]:
     return {"items": song_items((node.get("data") or {}).get("songlist") or []), "bound": True}
 
 
+@app.get("/api/artist/albums")
+def artist_albums(mid: str, page: int = 0, n: int = 20) -> Dict[str, Any]:
+    r = requests.get("https://c.y.qq.com/v8/fcg-bin/fcg_v8_singer_album.fcg",
+                     params={"singermid": mid, "order": 1, "begin": page * n, "num": n, "format": "json"},
+                     headers={"Referer": "https://y.qq.com/", "User-Agent": UA}, timeout=15)
+    items = []
+    for x in (r.json().get("data") or {}).get("list") or []:
+        items.append({"mid": x.get("albumMID"), "name": x.get("albumName"),
+                      "publish": x.get("publishTime") or x.get("Fpublic_time"),
+                      "type": x.get("albumtype"), "company": x.get("company"),
+                      "cover": f"https://y.gtimg.cn/music/photo_new/T002R300x300M000{x.get('albumMID','')}.jpg"})
+    total = (r.json().get("data") or {}).get("total") or 0
+    return {"items": items, "total": total, "page": page}
+
+
+@app.get("/api/mv/search")
+def mv_search(kw: str, n: int = 20, page: int = 1) -> Dict[str, Any]:
+    node = call_api("music.search.SearchCgiService", "DoSearchForQQMusicDesktop",
+                    {"query": kw, "num_per_page": n, "page_num": page, "search_type": 4})
+    data = (node.get("data") or {}).get("body") or {}
+    rows = (data.get("mv") or {}).get("list") or []
+    items = [{
+        "vid": x.get("v_id"),
+        "mvId": x.get("mv_id"),
+        "name": x.get("mv_name"),
+        "singer": (x.get("singer_list") or [{}])[0].get("singerName") or x.get("singerName_hilight", "").replace("<em>","").replace("</em>",""),
+        "singerMid": x.get("singerMID"),
+        "cover": x.get("mv_pic_url", "").replace("http://", "https://"),
+        "duration": x.get("duration"),
+        "play_count": x.get("play_count"),
+        "publish_date": x.get("publish_date"),
+    } for x in rows]
+    return {"items": items, "code": node.get("code")}
+
+
+@app.get("/api/square/categories")
+def square_categories() -> Dict[str, Any]:
+    r = requests.get("https://c.y.qq.com/splcloud/fcgi-bin/fcg_get_diss_tag_conf.fcg",
+                     params={"format": "json"},
+                     headers={"Referer": "https://y.qq.com/", "User-Agent": UA}, timeout=15)
+    cats = (r.json() or {}).get("data", {}).get("categories") or []
+    result = []
+    for group in cats:
+        group_name = group.get("categoryGroupName", "")
+        for item in group.get("items") or []:
+            result.append({
+                "id": item.get("categoryId"),
+                "name": item.get("categoryName", ""),
+                "group": group_name,
+                "sorts": [{"id": s["sortId"], "name": s["sortName"]}
+                          for s in (item.get("allsorts") or [])]
+            })
+    return {"items": result}
+
+
 @app.get("/api/square")
-def square(page: int = 0, n: int = 24, sort: int = 5) -> Dict[str, Any]:
+def square(page: int = 0, n: int = 24, sort: int = 5, category: int = 10000000) -> Dict[str, Any]:
     count = min(max(n, 1), 50)
     start = max(page, 0) * count
     r = requests.get("https://c.y.qq.com/splcloud/fcgi-bin/fcg_get_diss_by_tag.fcg",
-                     params={"categoryId": 10000000, "sortId": sort, "sin": start,
+                     params={"categoryId": category, "sortId": sort, "sin": start,
                              "ein": start + count - 1, "picmid": 1, "format": "json"},
                      headers={"User-Agent": UA, "Referer": "https://y.qq.com/"}, timeout=20)
     data = (r.json() or {}).get("data") or {}
@@ -532,7 +592,7 @@ def square(page: int = 0, n: int = 24, sort: int = 5) -> Dict[str, Any]:
                        "cover": x.get("imgurl"), "listen": x.get("listennum"),
                        "nick": (x.get("creator") or {}).get("name"),
                        "songCount": x.get("song_count")} for x in data.get("list") or []],
-            "sum": data.get("sum"), "page": page}
+            "sum": data.get("sum"), "page": page, "category": category, "sort": sort}
 
 
 # ---------------- 歌手 / 专辑 ----------------
@@ -706,17 +766,76 @@ def finish_qr_login(m: qqmobile.QqMobileLogin) -> Dict[str, Any]:
         except Exception:
             pass
     code = query_value(text, "code")
+    code_result: Dict[str, Any] = {}
     if code:
-        return music_login(1, "QQConnectLogin.LoginServer", "QQLogin", {"code": code})
+        code_result = music_login(1, "QQConnectLogin.LoginServer", "QQLogin", {"code": code})
+        if code_result.get("state") == "ok":
+            return code_result
     openid = query_value(text, "openid")
     access = query_value(text, "access_token")
     if openid and access:
         return music_login(2, "music.login.LoginServer", "Login",
                            {"openid": openid, "access_token": access, "loginMode": 2})
+    if code_result:
+        return code_result
     return {"state": "scanned_no_token", "msg": "没有取到 openid/access_token"}
 
 
-@app.get("/qr/start")
+@app.get("/qr/app/start")
+def qr_app_start(link: str = "") -> Dict[str, Any]:
+    """解析 App 分享的扫码链接，提取 qrcode_id，返回给前端轮询。
+    link 格式: https://c6.y.qq.com/base/fcgi-bin/u?__=XXXXX
+    """
+    qrcode_id = ""
+    if link:
+        try:
+            r = requests.get(link, timeout=10, headers={"User-Agent": UA}, allow_redirects=True)
+            # Final URL contains qrcode_id=...
+            final_url = r.url
+            qrcode_id = query_value(final_url + "?" + r.text[:200], "qrcode_id")
+        except Exception:
+            pass
+    if not qrcode_id:
+        raise HTTPException(400, "无法解析 qrcode_id，请检查链接")
+    return {"qrcode_id": qrcode_id, "link": link}
+
+
+@app.get("/qr/app/poll")
+def qr_app_poll(qrcode_id: str) -> Dict[str, Any]:
+    """轮询 App 扫码状态。前端用 App 扫了分享链接后调此接口。"""
+    comm = {
+        "cv": 13020508, "v": 13020508, "ct": 11,
+        "tmeAppID": "qqmusic", "format": "json",
+        "inCharset": "utf-8", "outCharset": "utf-8",
+        "uid": 0, "tmeLoginType": 2
+    }
+    body = {
+        "comm": comm,
+        "music.login.LoginServer.GetScanQRStatus": {
+            "module": "music.login.LoginServer",
+            "method": "GetScanQRStatus",
+            "param": {"qrcode_id": qrcode_id, "tmeLoginType": 2}
+        }
+    }
+    try:
+        r = requests.post("https://u.y.qq.com/cgi-bin/musicu.fcg", json=body,
+                          headers={"User-Agent": UA, "Referer": "https://y.qq.com/"}, timeout=15)
+        resp = r.json()
+    except Exception as exc:
+        return {"state": "error", "msg": str(exc)}
+    node = resp.get("music.login.LoginServer.GetScanQRStatus") or {}
+    data = node.get("data") or {}
+    scan_state = data.get("scanState") or data.get("state") or node.get("code")
+    # scanState: 0=waiting, 1=scanned, 2=confirmed, 3=cancelled/expired
+    uin = str(data.get("str_musicid") or data.get("musicid") or "")
+    key = data.get("musickey") or ""
+    if uin and key:
+        cookies = {"uin": "o" + uin, "qqmusic_key": key, "qm_keyst": key}
+        set_bind(uin, cookies)
+        return {"state": "ok", "uin": uin}
+    state_map = {0: "waiting", 1: "scanned", 2: "waiting", 3: "expired"}
+    return {"state": state_map.get(scan_state, "waiting"), "scanState": scan_state,
+            "code": node.get("code"), "msg": data.get("msg") or ""}
 def qr_start() -> Dict[str, Any]:
     if os.environ.get("QQM_QR_VIA", "server") == "device":
         data = qqdevice.start()

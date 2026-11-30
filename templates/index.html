@@ -1,138 +1,161 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta name="theme-color" content="#0b0d12">
-  <title>QQMusic</title>
-  <link rel="stylesheet" href="/static/style.css">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#060810">
+<title>QQMusic Web</title>
+<link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-  <div id="aura"></div><div id="grain"></div>
-  <div class="app-shell">
-    <aside class="sidebar">
-      <div class="brand"><span class="brand-mark">♪</span><span>QQMusic</span></div>
-      <div class="nav-title">MusicPool</div>
-      <nav id="nav">
-        <button class="nav-item active" data-view="discover">⌂ <span>首页</span></button>
-        <button class="nav-item" data-view="daily">☀ <span>每日推荐</span></button>
-        <button class="nav-item" data-view="square">▦ <span>歌单广场</span></button>
-        <button class="nav-item" data-view="toplists">♜ <span>排行榜</span></button>
-        <button class="nav-item" data-view="radio">◉ <span>猜你喜欢</span></button>
-      </nav>
-      <div class="nav-title">我的</div>
-      <nav>
-        <button class="nav-item" data-view="my-playlists">☷ <span>我的歌单</span></button>
-        <button class="nav-item" data-view="favorites">♥ <span>我的收藏</span></button>
-        <button class="nav-item" data-view="recent">↺ <span>最近播放</span></button>
-        <button class="nav-item" data-view="queue">☰ <span>播放队列</span></button>
-      </nav>
-      <div class="sidebar-bottom">
-        <button id="qrButton" class="qr-button">⌁ 扫码换号</button>
-        <button id="bindButton" class="text-button">⌘ 绑定 CK</button>
-        <span id="accountInfo">正在读取 CK…</span>
+<div id="aura"></div>
+<div class="app-shell">
+  <!-- sidebar -->
+  <aside class="sidebar">
+    <div class="brand"><div class="brand-mark">♪</div><span>QQMusic</span></div>
+    <div class="nav-sep">发现</div>
+    <button class="nav-item active" data-view="discover"><span class="nav-icon">⌂</span>首页</button>
+    <button class="nav-item" data-view="daily"><span class="nav-icon">☀</span>每日推荐</button>
+    <button class="nav-item" data-view="square"><span class="nav-icon">▦</span>歌单广场</button>
+    <button class="nav-item" data-view="toplists"><span class="nav-icon">♜</span>排行榜</button>
+    <button class="nav-item" data-view="radio"><span class="nav-icon">◉</span>猜你喜欢</button>
+    <div class="nav-sep">我的</div>
+    <button class="nav-item" data-view="my-playlists"><span class="nav-icon">☷</span>我的歌单</button>
+    <button class="nav-item" data-view="favorites"><span class="nav-icon">♥</span>我的收藏</button>
+    <button class="nav-item" data-view="recent"><span class="nav-icon">↺</span>最近播放</button>
+    <button class="nav-item" data-view="queue"><span class="nav-icon">☰</span>播放队列</button>
+    <div class="sidebar-foot">
+      <button class="qr-btn" id="qrOpenBtn">⌁ 扫码换号</button>
+      <button class="qr-btn" id="bindBtn" style="margin-top:0">⌘ 粘贴 CK</button>
+      <div class="ck-info" id="ckInfo">读取中…</div>
+    </div>
+  </aside>
+  <!-- main -->
+  <main class="main">
+    <div class="topbar">
+      <div class="search-wrap">
+        <span class="si">⌕</span>
+        <input id="searchInput" placeholder="搜索歌曲、歌手、专辑、歌单" autocomplete="off">
+        <button id="searchClear">×</button>
+        <div class="suggestions" id="suggestions"></div>
       </div>
-    </aside>
+      <select id="qualitySelect" title="播放音质"></select>
+    </div>
+    <div id="content" class="content" tabindex="-1"></div>
+  </main>
+</div>
 
-    <main class="main">
-      <header class="topbar">
-        <div class="search-wrap">
-          <span class="search-icon">⌕</span>
-          <input id="searchInput" placeholder="搜索歌曲、歌手、专辑、歌单" autocomplete="off">
-          <button id="searchClear" title="清空">×</button>
-          <div id="suggestions" class="suggestions"></div>
-        </div>
-        <select id="qualitySelect" title="播放音质"></select>
-      </header>
-      <div id="content" class="content" tabindex="-1"></div>
-    </main>
+<!-- player bar -->
+<footer class="player">
+  <button class="now" id="nowBtn">
+    <img id="pCover" src="/static/blank.svg" alt="">
+    <div class="nw-info">
+      <div class="nw-title" id="pTitle">未在播放</div>
+      <div class="nw-artist" id="pArtist">选择一首歌开始</div>
+    </div>
+  </button>
+  <div class="pc">
+    <div class="ctl">
+      <button id="shuffleBtn" title="随机">⤨</button>
+      <button id="prevBtn" title="上一首">⏮</button>
+      <button class="play-btn" id="playBtn" title="播放/暂停">▶</button>
+      <button id="nextBtn" title="下一首">⏭</button>
+      <button id="repeatBtn" title="循环">↻</button>
+    </div>
+    <div class="prog-row">
+      <span id="elapsed">0:00</span>
+      <input id="progress" type="range" min="0" max="1000" value="0" aria-label="进度">
+      <span id="total">0:00</span>
+    </div>
   </div>
+  <div class="pr">
+    <span class="qbadge" id="qBadge">—</span>
+    <button id="favBtn" title="收藏">♡</button>
+    <button id="dlBtn" title="下载">⇩</button>
+    <input id="vol" type="range" min="0" max="100" value="80" title="音量">
+    <button id="stageBtn" title="沉浸歌词">⤢</button>
+  </div>
+</footer>
 
-  <footer class="player">
-    <button id="nowPlaying" class="now-playing">
-      <img id="playerCover" alt="">
-      <span class="track-meta"><span id="trackName">未在播放</span><span id="trackArtist">选择一首歌开始</span></span>
-    </button>
-    <div class="player-center">
-      <div class="controls">
-        <button id="shuffleButton" title="随机播放">⤨</button>
-        <button id="prevButton" title="上一首">⏮</button>
-        <button id="playButton" class="play-main" title="播放/暂停">▶</button>
-        <button id="nextButton" title="下一首">⏭</button>
-        <button id="repeatButton" title="循环模式">↻</button>
-      </div>
-      <div class="progress-line">
-        <span id="elapsed">0:00</span>
-        <input id="progress" type="range" min="0" max="1000" value="0" aria-label="播放进度">
-        <span id="duration">0:00</span>
-      </div>
-    </div>
-    <div class="player-right">
-      <span id="qualityBadge" title="实际播放音质">—</span>
-      <button id="favoriteButton" title="收藏">♡</button>
-      <button id="downloadButton" title="下载">⇩</button>
-      <input id="volume" type="range" min="0" max="100" value="80" title="音量">
-      <button id="stageButton" title="沉浸播放">⤢</button>
-    </div>
-  </footer>
-
-  <section id="stage" class="stage" aria-hidden="true">
-    <div id="stageBackground" class="stage-background"></div>
-    <div class="stage-mask"></div>
-    <div class="stage-actions">
-      <select id="themeSelect" title="歌词主题">
+<!-- stage -->
+<section id="stage" class="stage" aria-hidden="true" data-theme="fume">
+  <div id="stBg" class="stbg"></div>
+  <div class="stmask"></div>
+  <div class="st-head">
+    <span style="font-size:14px;color:var(--muted)" id="stTitle2">—</span>
+    <div style="display:flex;gap:8px">
+      <select id="themeSelect" class="st-head select">
         <option value="fume">浮名</option><option value="lumi">流光</option>
         <option value="tilt">倾诉</option><option value="mirror">镜台</option>
       </select>
-      <button id="stageClose" title="关闭">×</button>
+      <button class="st-close" id="stClose">×</button>
     </div>
-    <div class="stage-content">
-      <div class="stage-left">
-        <img id="stageCover" class="stage-cover" alt="">
-        <h2 id="stageTitle">—</h2><p id="stageArtist"></p>
-        <div class="stage-progress">
-          <span id="stageElapsed">0:00</span>
-          <input id="stageProgress" type="range" min="0" max="1000" value="0">
-          <span id="stageDuration">0:00</span>
-        </div>
-        <div class="stage-controls">
-          <button id="stageFavorite">♡</button><button id="stagePrev">⏮</button>
-          <button id="stagePlay" class="stage-play">▶</button><button id="stageNext">⏭</button>
-          <button id="stageQueue">☰</button>
-        </div>
+  </div>
+  <div class="st-body">
+    <div class="stl">
+      <img id="stCover" class="stcover" src="/static/blank.svg" alt="">
+      <h2 class="stitle" id="stTitle">—</h2>
+      <p class="sartist" id="stArtist"></p>
+      <div class="st-prog">
+        <span id="stEl">0:00</span>
+        <input id="stProg" type="range" min="0" max="1000" value="0">
+        <span id="stTot">0:00</span>
       </div>
-      <div id="lyricsViewport" class="lyrics-viewport"><div id="lyrics" class="lyrics"></div></div>
+      <div class="st-ctl">
+        <button id="stFav">♡</button>
+        <button id="stPrev">⏮</button>
+        <button class="st-play" id="stPlay">▶</button>
+        <button id="stNext">⏭</button>
+        <button id="stQueue" title="队列">☰</button>
+      </div>
     </div>
-  </section>
+    <div style="position:relative;overflow:hidden">
+      <div class="lv" id="lv"><div class="lk" id="lk"></div></div>
+    </div>
+  </div>
+</section>
 
-  <div id="qrModal" class="modal" aria-hidden="true">
-    <div class="modal-card">
-      <button class="modal-close" data-close="qrModal">×</button>
-      <h3>手机 QQ 扫码登录</h3>
-      <img id="qrImage" alt="QQ 登录二维码">
-      <p id="qrMessage">正在获取二维码…</p>
-      <button id="qrRefresh">重新获取</button>
+<!-- QR modal (App scan) -->
+<div class="modal" id="qrModal" aria-hidden="true">
+  <div class="mc">
+    <button class="mc-close" data-close="qrModal">×</button>
+    <h3>扫码登录</h3>
+    <!-- app link input -->
+    <div class="qr-link-wrap">
+      <input id="appQrInput" type="text" placeholder="粘贴 App 分享的 y.qq.com 扫码链接">
+      <button id="appQrSubmit">解析</button>
     </div>
+    <p style="color:var(--muted);font-size:12px;margin-bottom:14px">或生成服务端二维码（手机 QQ 扫）</p>
+    <img id="qrImg" src="" alt="二维码" style="display:none">
+    <p id="qrMsg">点击「生成二维码」</p>
+    <button id="genQrBtn" class="mc-btn" style="margin-top:8px">生成二维码</button>
   </div>
-  <div id="bindModal" class="modal" aria-hidden="true">
-    <div class="modal-card wide">
-      <button class="modal-close" data-close="bindModal">×</button>
-      <h3>绑定 QQ 音乐 CK</h3>
-      <p class="muted">粘贴 y.qq.com 的 Cookie，需含 uin 与 qqmusic_key / qm_keyst。</p>
-      <textarea id="cookieInput" placeholder="uin=o…; qqmusic_key=Q_H_L_…"></textarea>
-      <div class="modal-actions"><button id="saveCookie">保存</button><button id="clearCookie" class="secondary">解绑</button></div>
-      <p id="bindMessage" class="muted"></p>
+</div>
+
+<!-- bind CK modal -->
+<div class="modal" id="bindModal" aria-hidden="true">
+  <div class="mc wide">
+    <button class="mc-close" data-close="bindModal">×</button>
+    <h3>粘贴 Cookie (CK)</h3>
+    <p>从 y.qq.com 复制完整 Cookie，含 uin 与 qqmusic_key / qm_keyst。</p>
+    <textarea id="ckInput" placeholder="uin=o…; qqmusic_key=Q_H_L_…"></textarea>
+    <div class="mc-actions">
+      <button class="mc-btn" id="ckSave">保存</button>
+      <button class="mc-btn sec" id="ckClear">解绑</button>
     </div>
+    <p id="bindMsg" style="color:var(--muted);font-size:12px;margin-top:8px"></p>
   </div>
-  <div id="toast" class="toast"></div>
-  <nav class="mobile-nav">
-    <button data-view="discover">⌂<span>首页</span></button>
-    <button data-view="daily">☀<span>每日</span></button>
-    <button data-view="square">▦<span>广场</span></button>
-    <button data-view="favorites">♥<span>收藏</span></button>
-    <button data-view="my-playlists">☷<span>我的</span></button>
-  </nav>
-  <audio id="audio" preload="metadata"></audio>
-  <script src="/static/app.js"></script>
+</div>
+
+<div class="toast" id="toast"></div>
+<nav class="mnav">
+  <button data-view="discover"><span>⌂</span><span>首页</span></button>
+  <button data-view="daily"><span>☀</span><span>每日</span></button>
+  <button data-view="square"><span>▦</span><span>广场</span></button>
+  <button data-view="favorites"><span>♥</span><span>收藏</span></button>
+  <button data-view="my-playlists"><span>☷</span><span>我的</span></button>
+</nav>
+<audio id="audio" preload="metadata"></audio>
+<script src="/static/app.js"></script>
 </body>
 </html>
