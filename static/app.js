@@ -68,7 +68,7 @@ function card(data, kind) {
   else url = proxyCover(data.cover || data.pic || data.avatar || "");
   art.append(img(url));
   if (data.listen) { const b = div("listen-badge"); b.textContent = fmtListen(data.listen); art.append(b); }
-  art.append(btn("▶", "card-hover"));
+  art.append(btn("▶", "card-play"));
   c.append(art);
   c.append(div("card-name", data.name || data.title || ""));
   const sub = data.singer || data.nick || (data.songCount ? `${data.songCount} 首` : "") || (data.fans ? `${data.fans} 粉丝` : "");
@@ -123,43 +123,64 @@ function playAllBtns(songs) {
 
 /* ───────── views ───────── */
 async function showDiscover() {
-  setContent(head1(greeting() + "，听点什么", "今日推荐 · 新歌 · 歌单"));
-  const wrap = div(""); setContent(wrap);
-  const grid = div("home-grid" ); wrap.append(grid);
-  const left = div(""); const right = div(""); grid.append(left, right);
-  const [rec, mine, rcpl, tops, rad, newest] = await Promise.allSettled([
-    api("/api/recommend/playlists?n=12"), api("/api/my/playlists"),
-    api("/api/recommend/playlists?n=12"), api("/api/toplists"),
-    api("/api/radio?n=12"), api("/api/top?topId=27&n=12")
+  const wrap = div("");
+  const grid = div("home-grid");
+  const left = div(""); const right = div("");
+  grid.append(left, right);
+  wrap.append(grid);
+  setContent(wrap);
+
+  // QueMusic-style hero cards (每日推荐 / 猜你喜欢)
+  const heroRow = div("hero-grid");
+  const h1 = div("hero");
+  h1.innerHTML = `<div class="hero-ico">♪</div>
+    <div class="hero-title">每日推荐</div>
+    <div class="hero-sub">根据你的口味，每天更新</div>
+    <div class="hero-go">去听听</div>`;
+  h1.addEventListener("click", () => navigate("daily"));
+  const h2 = div("hero");
+  h2.innerHTML = `<div class="hero-ico">◎</div>
+    <div class="hero-title">猜你喜欢</div>
+    <div class="hero-sub">私人电台 · 无限随机</div>
+    <div class="hero-go">开始播放</div>`;
+  h2.addEventListener("click", () => navigate("radio"));
+  heroRow.append(h1, h2);
+  left.append(heroRow);
+
+  const [mine, rcpl, tops, rad, newest] = await Promise.allSettled([
+    api("/api/my/playlists"),
+    api("/api/recommend/playlists?n=12"),
+    api("/api/toplists"),
+    api("/api/radio?n=12"),
+    api("/api/top?topId=27&n=12")
   ]);
   function rowSec(target, title, prom, kind, mapper) {
     if (prom.status !== "fulfilled") return;
     const list = (prom.value.items || []).slice(0, 12).map(mapper);
     if (!list.length) return;
-    const h = div("sect-h"); h.innerHTML = `<h2>${title}</h2>`;
-    target.append(h);
+    const hd = div("sect-h");
+    hd.innerHTML = `<h2>${title}</h2>`;
+    target.append(hd);
     const row = div("shelf");
     list.forEach((it, i) => { it._i = i; it._src = list; row.append(card(it, kind)); });
     target.append(row);
   }
-  rowSec(left, "每日推荐", { status:"fulfilled", value: await api("/api/daily?n=12").catch(() => ({items:[]})) }, "daily", x => x);
   rowSec(left, "推荐歌单", rcpl, "recommend", x => ({ ...x, name: x.title }));
   rowSec(left, "我的歌单", mine, "my-playlists", x => ({ ...x, name: x.title }));
   if (tops.status === "fulfilled") {
-    const h = div("sect-h"); h.innerHTML = "<h2>排行榜</h2>";
-    left.append(h);
+    const hd = div("sect-h"); hd.innerHTML = "<h2>排行榜</h2>";
+    left.append(hd);
     const chips = div("chip-bar");
     (tops.value.items || []).slice(0, 10).forEach(t => {
-      const b = btn(t.title, "chip", () => openTop(t.topId, t.title));
-      chips.append(b);
+      chips.append(btn(t.title, "chip", () => openTop(t.topId, t.title)));
     });
     left.append(chips);
   }
   rowSec(left, "猜你喜欢", rad, "radio", x => x);
   if (newest.status === "fulfilled") {
-    const h = div("sect-h"); h.innerHTML = "<h2>新歌速递</h2>";
-    right.append(h);
-    right.style.cssText = "position:sticky;top:72px;align-self:start";
+    const hd = div("sect-h"); hd.innerHTML = "<h2>新歌速递</h2>";
+    right.append(hd);
+    right.style.cssText = "position:sticky;top:64px;align-self:start";
     const tbl = songTable(newest.value.items || []);
     tbl.classList.add("compact");
     right.append(tbl);
