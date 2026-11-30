@@ -28,7 +28,7 @@ const state = {
   sqLoading: false, sqSum: null, sqIO: null, sqScrollHandler: null,
   searchKw: "", searchKind: 0,
   lyrics: [], lyricIdx: -1, lyricToken: 0, loadToken: 0,
-  qrTimer: null, qrAppTimer: null
+  qrTimer: null, qrAppTimer: null, qrChannel: "qqmusic"
 };
 let toastTid = null;
 function toast(msg) {
@@ -754,17 +754,19 @@ async function refreshCK() {
   } catch { $("ckInfo").textContent = "CK 读取失败"; }
 }
 
-// 生成二维码：openmobile 官方通道（QQ / QQ音乐 App 扫，App 内确认）
+// 生成二维码：走 qq-music-api 后端（QQ音乐App / 手机QQ / 微信 三种通道）
 async function genQrCode() {
+  const ch = state.qrChannel || "qqmusic";
   $("qrMsg").textContent = "生成中…"; $("qrImg").style.display = "none";
   clearInterval(state.qrTimer); clearInterval(state.qrAppTimer);
   const old = $("qrModal").querySelector(".start-poll-btn");
   if (old) old.remove();
   try {
-    const data = await api("/qr/start");
+    const data = await api(`/qr/start?channel=${encodeURIComponent(ch)}`);
     $("qrImg").src = data.png;
     $("qrImg").style.display = "block";
-    $("qrMsg").textContent = "用手机 QQ / QQ音乐 扫码，扫完在手机上点「确认」";
+    const hint = { qqmusic: "QQ 音乐 App", qq: "手机 QQ", wechat: "微信" }[ch] || ch;
+    $("qrMsg").textContent = `用 ${hint} 扫码，然后在手机上确认`;
     const token = data.token;
     state.qrTimer = setInterval(async () => {
       try {
@@ -773,17 +775,17 @@ async function genQrCode() {
           clearInterval(state.qrTimer);
           $("qrMsg").textContent = `✅ 登录成功，账号：${r.uin}`;
           await refreshCK();
-          setTimeout(() => closeModal("qrModal"), 900);
+          setTimeout(() => { closeModal("qrModal"); navigate(state.view); }, 900);
         } else if (r.state === "scanned") {
           $("qrMsg").textContent = "📱 已扫码，请在手机上点「确认」";
         } else if (r.state === "waiting") {
           // keep waiting
-        } else if (["expired","error","login_failed","scanned_no_token"].includes(r.state)) {
+        } else if (["expired","error","confirmed_no_key"].includes(r.state)) {
           clearInterval(state.qrTimer);
           $("qrMsg").textContent = r.msg || r.error || `失败：${r.state}`;
         }
       } catch {}
-    }, 2200);
+    }, 2000);
   } catch (e) { $("qrMsg").textContent = `生成失败：${e.message}`; }
 }
 
@@ -921,7 +923,26 @@ function bindEvents() {
   $("searchInput").addEventListener("focus", scheduleSug);
   $("searchClear").addEventListener("click", () => { $("searchInput").value = ""; $("suggestions").classList.remove("open"); });
   document.addEventListener("click", e => { if (!e.target.closest(".search-wrap")) $("suggestions").classList.remove("open"); });
-  $("qrOpenBtn").addEventListener("click", () => { openModal("qrModal"); });
+  $("qrOpenBtn").addEventListener("click", () => {
+    openModal("qrModal");
+    // 打开时探测后端通道
+    api("/api/qqapi/status").then(s => {
+      if (!s.online) $("qrMsg").textContent = "登录后端离线，请检查 qqapi 服务";
+      else if (s.channels?.length) {
+        document.querySelectorAll(".qr-ch").forEach(b => {
+          b.style.display = s.channels.includes(b.dataset.ch) ? "" : "none";
+        });
+      }
+    }).catch(() => {});
+  });
+  document.querySelectorAll(".qr-ch").forEach(b => {
+    b.addEventListener("click", () => {
+      document.querySelectorAll(".qr-ch").forEach(x => x.classList.remove("active"));
+      b.classList.add("active");
+      state.qrChannel = b.dataset.ch;
+      $("qrMsg").textContent = "已切换通道，点「生成二维码」";
+    });
+  });
   $("appQrSubmit").addEventListener("click", handleAppQr);
   $("genQrBtn").addEventListener("click", genQrCode);
   $("bindBtn").addEventListener("click", () => openModal("bindModal"));

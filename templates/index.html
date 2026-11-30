@@ -124,8 +124,13 @@
     <button class="mc-x" data-close="qrModal">×</button>
     <h3>扫码登录</h3>
     <img id="qrImg" src="" alt="二维码" style="display:none">
-    <p id="qrMsg" style="min-height:38px">点击「生成二维码」</p>
-    <button id="genQrBtn" class="mc-btn" style="margin-bottom:12px">📱 生成二维码</button>
+    <div class="qr-ch-row">
+      <button class="qr-ch active" data-ch="qqmusic">QQ音乐 App</button>
+      <button class="qr-ch" data-ch="qq">手机 QQ</button>
+      <button class="qr-ch" data-ch="wechat">微信</button>
+    </div>
+    <p id="qrMsg" style="min-height:38px">选择通道后点「生成二维码」</p>
+    <button id="genQrBtn" class="mc-btn" style="margin-bottom:12px">生成二维码</button>
     <hr style="border:0;border-top:1px solid var(--border);margin:12px 0">
     <p style="font-size:12px;color:#9aa0ad;margin:0 0 8px">或粘贴 App 分享的扫码链接</p>
     <div class="qr-link-row">

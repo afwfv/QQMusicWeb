@@ -672,8 +672,7 @@ input[type=range]::-webkit-slider-thumb {
 .mc-btn:hover { filter: brightness(1.06); }
 .mc-btn.sec { background: #f1f4f9; color: var(--text); }
 .mc-btn.sec:hover { background: #e7ecf3; }
-.qr-link-row { display: flex; gap: 8px; margin-bottom: 12px; }
-.qr-link-row input {
+.qr-link-row { display: flex; gap: 8px; margin-bottom: 12px; }.qr-link-row input {
   flex: 1; height: 38px; padding: 0 13px;
   background: #f7f9fc; border: 1px solid var(--border);
   border-radius: var(--r-btn); font-size: 12.5px; outline: 0;
@@ -683,6 +682,16 @@ input[type=range]::-webkit-slider-thumb {
   height: 38px; padding: 0 16px; border-radius: var(--r-btn);
   background: var(--blue); color: #fff; font-weight: 600; font-size: 13px;
 }
+/* QR channel selector */
+.qr-ch-row { display: flex; gap: 8px; justify-content: center; margin-bottom: 12px; }
+.qr-ch {
+  flex: 1; height: 32px; border-radius: var(--r-btn);
+  border: 1px solid #e3e7ee; background: #fff;
+  color: var(--text); font-size: 12.5px;
+  transition: all .14s;
+}
+.qr-ch:hover { border-color: var(--blue-line); color: var(--blue); }
+.qr-ch.active { background: var(--blue); border-color: var(--blue); color: #fff; font-weight: 600; }
 
 /* ─── toast ─── */
 .toast {

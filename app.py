@@ -40,6 +40,8 @@ except ImportError:
 
 COMM_PATH = os.environ.get("QQM_COMM", str(ROOT / "comm.json"))
 DB_PATH = os.environ.get("QQM_DB", str(ROOT / "users.db"))
+# 第三方 qq-music-api 后端（与 folia 同一套实现），留空则禁用
+QQAPI = os.environ.get("QQM_QQAPI", "http://127.0.0.1:3001").rstrip("/")
 UA = qqmobile.UA
 QUALITY_ORDER = [
     "master", "atmos2", "atmos51", "atmos71", "flac", "hires",
@@ -751,6 +753,18 @@ def query_value(text: str, key: str) -> str:
     return ""
 
 
+def parse_cookie_string(raw: str) -> Dict[str, str]:
+    """把 'a=1; b=2' 解析成 dict。"""
+    out: Dict[str, str] = {}
+    for part in (raw or "").replace("\n", ";").split(";"):
+        if "=" in part:
+            k, v = part.split("=", 1)
+            k = k.strip()
+            if k:
+                out[k] = v.strip()
+    return out
+
+
 def music_login(comm_type: int, module: str, method: str, param: Dict[str, Any]) -> Dict[str, Any]:
     comm = {"cv": 13020508, "v": 13020508, "ct": 11, "tmeAppID": "qqmusic",
             "format": "json", "inCharset": "utf-8", "outCharset": "utf-8",
@@ -1111,37 +1125,112 @@ def qr_app_poll(qrcode_id: str) -> Dict[str, Any]:
             "code": node.get("code"), "msg": data.get("msg") or ""}
 
 
+@app.get("/api/qqapi/status")
+def qqapi_status() -> Dict[str, Any]:
+    """检查第三方后端是否在线，以及支持的扫码通道。"""
+    if not QQAPI:
+        return {"online": False, "channels": [], "reason": "未配置 QQM_QQAPI"}
+    try:
+        r = requests.get(f"{QQAPI}/login/channels", timeout=10).json()
+        d = r.get("data") or {}
+        return {"online": True, "channels": d.get("channels") or [],
+                "sessionMode": d.get("sessionMode"), "configured": d.get("configured")}
+    except Exception as exc:
+        return {"online": False, "channels": [], "reason": str(exc)}
+
+
 @app.get("/qr/start")
-def qr_start() -> Dict[str, Any]:
+def qr_start(channel: str = "qqmusic") -> Dict[str, Any]:
+    """扫码登录：优先走 qq-music-api 后端（与 folia 同一套实现，三种通道）。
+
+    channel: qqmusic(QQ音乐App) / qq(手机QQ) / wechat(微信)
+    """
+    # 1) 首选：第三方 qq-music-api 后端
+    if QQAPI:
+        try:
+            k = requests.get(f"{QQAPI}/login/qr/key", timeout=20).json()
+            key = (k.get("data") or {}).get("key") or (k.get("data") or {}).get("unikey") or k.get("key")
+            if not key:
+                raise RuntimeError("qqapi 未返回 key")
+            c = requests.get(f"{QQAPI}/login/qr/create",
+                             params={"key": key, "qrimg": "true", "channel": channel},
+                             timeout=30).json()
+            data = c.get("data") or {}
+            png = data.get("qrimg") or data.get("qrcode") or ""
+            if not png:
+                raise RuntimeError("qqapi 未返回二维码图片")
+            if not png.startswith("data:"):
+                png = "data:image/png;base64," + png
+            token = secrets.token_urlsafe(12)
+            _QR[token] = {"backend": "qqapi", "key": key, "channel": channel,
+                          "created": time.time(), "done": False}
+            return {"token": token, "png": png, "via": "qqapi", "channel": channel}
+        except Exception as exc:
+            print(f"[qr] qqapi create failed: {exc}", flush=True)
+
+    # 2) 设备端通道
     if os.environ.get("QQM_QR_VIA", "server") == "device":
         data = qqdevice.start()
         if not data.get("ok"):
             raise HTTPException(502, data.get("error") or "手机端取码失败")
         return {"token": data["token"], "png": data["png"], "via": "device"}
+
+    # 3) 兜底：自建 openmobile 通道
     now = time.time()
-    for key in list(_QR):
-        if now - _QR[key]["created"] > 300:
-            _QR.pop(key, None)
+    for k2 in list(_QR):
+        if now - _QR[k2]["created"] > 300:
+            _QR.pop(k2, None)
     session = qqmobile.QqMobileLogin()
     png, _ = session.create()
     token = secrets.token_urlsafe(12)
-    _QR[token] = {"session": session, "created": now, "done": False}
+    _QR[token] = {"session": session, "created": now, "done": False, "backend": "openmobile"}
     return {"token": token, "png": "data:image/png;base64," + base64.b64encode(png).decode(),
             "via": "mobile"}
 
 
 @app.get("/qr/poll")
 def qr_poll(token: str) -> Dict[str, Any]:
-    if os.environ.get("QQM_QR_VIA", "server") == "device":
-        data = qqdevice.poll(token)
-        if data.get("state") == "ok":
-            set_bind(data.get("uin") or "", data.get("cookies") or {})
-        return data
     item = _QR.get(token)
     if not item:
         return {"state": "expired", "msg": "二维码会话不存在，请重新获取"}
     if item.get("done"):
         return item["result"]
+
+    # ── qq-music-api 后端 ──
+    if item.get("backend") == "qqapi" and QQAPI:
+        try:
+            r = requests.get(f"{QQAPI}/login/qr/check", params={"key": item["key"]}, timeout=25)
+            body = r.json()
+        except Exception as exc:
+            return {"state": "error", "msg": str(exc)}
+        code = body.get("code")
+        if code == 803:
+            cookie_str = body.get("cookie") or (body.get("data") or {}).get("cookie") or ""
+            cookies = parse_cookie_string(cookie_str)
+            uin = (cookies.get("uin") or cookies.get("p_uin") or "").lstrip("o")
+            if uin:
+                set_bind(uin, cookies)
+                result = {"state": "ok", "uin": uin}
+                item["done"] = True
+                item["result"] = result
+                return result
+            return {"state": "confirmed_no_key", "msg": "登录成功但没拿到 uin"}
+        if code == 802:
+            return {"state": "scanned", "msg": "已扫码，请在手机上确认"}
+        if code == 800:
+            return {"state": "expired", "msg": "二维码已过期，请重新生成"}
+        if code == 801:
+            return {"state": "waiting"}
+        return {"state": "waiting", "code": code, "msg": body.get("message") or ""}
+
+    # ── 设备端 ──
+    if os.environ.get("QQM_QR_VIA", "server") == "device":
+        data = qqdevice.poll(token)
+        if data.get("state") == "ok":
+            set_bind(data.get("uin") or "", data.get("cookies") or {})
+        return data
+
+    # ── openmobile 兜底 ──
     data = item["session"].poll()
     if data.get("state") != "ok":
         return data
