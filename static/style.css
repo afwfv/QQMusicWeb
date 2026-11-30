@@ -178,7 +178,16 @@ a { color: inherit; text-decoration: none; }
 .sect-h a { font-size: 12px; font-weight: 500; color: var(--key); }
 
 /* ── grids / shelves ── */
-.shelf { display: flex; gap: 20px; overflow-x: auto; padding: 2px 0 14px; scrollbar-width: none; scroll-behavior: smooth; }
+.shelf {
+  display: flex; gap: 20px; overflow-x: auto; padding: 2px 0 14px;
+  scrollbar-width: none; scroll-behavior: smooth;
+  scroll-snap-type: x proximity;
+  cursor: grab;
+  -webkit-user-select: none; user-select: none;
+  overscroll-behavior-x: contain;
+}
+.shelf:active { cursor: grabbing; }
+.shelf > * { scroll-snap-align: start; }
 .shelf::-webkit-scrollbar { display: none; }
 .g4 { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 20px; }
 .g3 { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 20px; }

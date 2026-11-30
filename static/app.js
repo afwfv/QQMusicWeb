@@ -25,6 +25,7 @@ const state = {
   recent: LS.get("recent", []),
   view: "discover",
   sqPage: 0, sqCat: 10000000, sqSort: 5, sqCats: [],
+  sqLoading: false, sqSum: null, sqIO: null,
   searchKw: "", searchKind: 0,
   lyrics: [], lyricIdx: -1, lyricToken: 0, loadToken: 0,
   qrTimer: null, qrAppTimer: null
@@ -221,12 +222,35 @@ async function showSquare() {
   const catBar = buildCategoryBar();
   const sortBar = buildSortBar();
   const gridWrap = div("g4"); gridWrap.id = "sqGrid"; gridWrap.style.paddingTop = "14px";
-  const more = btn("加载更多", "pill-btn sm", () => loadMoreSquare());
-  more.style.cssText = "display:block;margin:20px auto";
-  more.id = "sqMore";
-  setContent(catBar, sortBar, gridWrap, more);
+  // infinite-scroll sentinel (replaces the old 加载更多 button)
+  const sentinel = div("");
+  sentinel.id = "sqSentinel";
+  sentinel.style.cssText = "height:1px;margin-top:8px";
+  const tip = div("");
+  tip.id = "sqTip";
+  tip.style.cssText = "text-align:center;color:var(--p3);font-size:12px;padding:18px 0 8px";
+  tip.textContent = "滚动加载更多…";
+  setContent(catBar, sortBar, gridWrap, sentinel, tip);
+  state.sqSum = null;
+  bindSqInfiniteScroll();
   await loadMoreSquare(true);
 }
+
+function bindSqInfiniteScroll() {
+  if (state.sqIO) { state.sqIO.disconnect(); state.sqIO = null; }
+  const sentinel = $("sqSentinel");
+  if (!sentinel) return;
+  const main = document.querySelector(".main");
+  state.sqIO = new IntersectionObserver((entries) => {
+    const hit = entries.some(e => e.isIntersecting);
+    if (!hit) return;
+    if (state.sqLoading) return;
+    if (state.sqSum != null && state.sqPage * 30 >= state.sqSum) return;
+    loadMoreSquare(false);
+  }, { root: main, rootMargin: "400px 0px" });
+  state.sqIO.observe(sentinel);
+}
+
 async function renderSquare() {
   const catBar = buildCategoryBar();
   const sortBar = buildSortBar();
@@ -236,17 +260,35 @@ async function renderSquare() {
   if (olds) olds.replaceWith(sortBar);
   const grid = $("sqGrid");
   if (grid) grid.replaceChildren();
+  state.sqSum = null;
   await loadMoreSquare(true);
+  bindSqInfiniteScroll();
 }
+
 async function loadMoreSquare(reset = false) {
+  if (state.sqLoading) return;
   if (reset) state.sqPage = 0;
   const grid = $("sqGrid");
   if (!grid) return;
-  const data = await api(`/api/square?page=${state.sqPage}&n=30&sort=${state.sqSort}&category=${state.sqCat}`);
-  (data.items || []).forEach(x => grid.append(card({ ...x, name: x.title }, "square")));
-  state.sqPage += 1;
-  const more = $("sqMore");
-  if (more) more.textContent = `加载更多（${state.sqPage*30}/${data.sum||"?"}）`;
+  state.sqLoading = true;
+  const tip = $("sqTip");
+  if (tip) tip.textContent = "加载中…";
+  try {
+    const data = await api(`/api/square?page=${state.sqPage}&n=30&sort=${state.sqSort}&category=${state.sqCat}`);
+    state.sqSum = data.sum ?? null;
+    (data.items || []).forEach(x => grid.append(card({ ...x, name: x.title }, "square")));
+    state.sqPage += 1;
+    if (tip) {
+      const loaded = state.sqPage * 30;
+      tip.textContent = (state.sqSum && loaded >= state.sqSum)
+        ? `已全部加载（${state.sqSum} 个歌单）`
+        : `已加载 ${loaded} / ${state.sqSum ?? "?"} · 继续下滑加载`;
+    }
+  } catch (e) {
+    if (tip) tip.textContent = `加载失败：${e.message}`;
+  } finally {
+    state.sqLoading = false;
+  }
 }
 
 async function showToplists() {
@@ -736,6 +778,47 @@ async function navigate(name) {
 /* ───────── init ───────── */
 function bindEvents() {
   document.querySelectorAll("[data-view]").forEach(el => el.addEventListener("click", () => navigate(el.dataset.view)));
+
+  // ── shelves: vertical wheel → horizontal scroll (Apple Music behaviour) ──
+  document.addEventListener("wheel", (e) => {
+    const shelf = e.target.closest?.(".shelf");
+    if (!shelf) return;
+    if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;      // native horizontal gesture
+    if (shelf.scrollWidth <= shelf.clientWidth + 2) return;    // nothing to scroll
+    const atStart = shelf.scrollLeft <= 0;
+    const atEnd = shelf.scrollLeft + shelf.clientWidth >= shelf.scrollWidth - 1;
+    if ((e.deltaY < 0 && atStart) || (e.deltaY > 0 && atEnd)) return; // let page scroll
+    shelf.scrollLeft += e.deltaY;
+    e.preventDefault();
+  }, { passive: false });
+
+  // ── shelves: drag to scroll ──
+  document.addEventListener("pointerdown", (e) => {
+    const shelf = e.target.closest?.(".shelf");
+    if (!shelf || shelf.scrollWidth <= shelf.clientWidth + 2) return;
+    let startX = e.clientX, startLeft = shelf.scrollLeft, moved = false;
+    shelf.style.cursor = "grabbing";
+    shelf.style.scrollSnapType = "none";
+    const onMove = (ev) => {
+      const dx = ev.clientX - startX;
+      if (Math.abs(dx) > 4) moved = true;
+      shelf.scrollLeft = startLeft - dx;
+    };
+    const onUp = () => {
+      shelf.style.cursor = "";
+      shelf.style.scrollSnapType = "";
+      document.removeEventListener("pointermove", onMove);
+      document.removeEventListener("pointerup", onUp);
+      if (moved) {
+        // suppress the click that follows a drag
+        const stop = (ev) => { ev.stopPropagation(); ev.preventDefault(); };
+        document.addEventListener("click", stop, { capture: true, once: true });
+        setTimeout(() => document.removeEventListener("click", stop, true), 0);
+      }
+    };
+    document.addEventListener("pointermove", onMove);
+    document.addEventListener("pointerup", onUp);
+  });
   $("playBtn").addEventListener("click", togglePlay);
   $("stPlay").addEventListener("click", togglePlay);
   $("nextBtn").addEventListener("click", () => nextTrack());
