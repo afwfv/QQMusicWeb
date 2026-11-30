@@ -25,7 +25,7 @@ const state = {
   recent: LS.get("recent", []),
   view: "discover",
   sqPage: 0, sqCat: 10000000, sqSort: 5, sqCats: [],
-  sqLoading: false, sqSum: null, sqIO: null,
+  sqLoading: false, sqSum: null, sqIO: null, sqScrollHandler: null,
   searchKw: "", searchKind: 0,
   lyrics: [], lyricIdx: -1, lyricToken: 0, loadToken: 0,
   qrTimer: null, qrAppTimer: null
@@ -237,18 +237,37 @@ async function showSquare() {
 }
 
 function bindSqInfiniteScroll() {
+  // 1) IntersectionObserver on a sentinel
   if (state.sqIO) { state.sqIO.disconnect(); state.sqIO = null; }
   const sentinel = $("sqSentinel");
-  if (!sentinel) return;
-  const main = document.querySelector(".main");
-  state.sqIO = new IntersectionObserver((entries) => {
-    const hit = entries.some(e => e.isIntersecting);
-    if (!hit) return;
-    if (state.sqLoading) return;
-    if (state.sqSum != null && state.sqPage * 30 >= state.sqSum) return;
-    loadMoreSquare(false);
-  }, { root: main, rootMargin: "400px 0px" });
-  state.sqIO.observe(sentinel);
+  if (sentinel && "IntersectionObserver" in window) {
+    state.sqIO = new IntersectionObserver((entries) => {
+      if (!entries.some(e => e.isIntersecting)) return;
+      maybeLoadMoreSquare();
+    }, { root: document.querySelector(".main"), rootMargin: "600px 0px" });
+    state.sqIO.observe(sentinel);
+  }
+  // 2) Scroll fallback — covers browsers/containers where IO does not fire
+  if (state.sqScrollHandler) {
+    document.querySelector(".main")?.removeEventListener("scroll", state.sqScrollHandler);
+    window.removeEventListener("scroll", state.sqScrollHandler);
+  }
+  state.sqScrollHandler = () => {
+    if (state.view !== "square") return;
+    const main = document.querySelector(".main");
+    if (!main) return;
+    if (main.scrollTop + main.clientHeight >= main.scrollHeight - 700) maybeLoadMoreSquare();
+  };
+  document.querySelector(".main")?.addEventListener("scroll", state.sqScrollHandler, { passive: true });
+  window.addEventListener("scroll", state.sqScrollHandler, { passive: true });
+}
+
+function maybeLoadMoreSquare() {
+  if (state.view !== "square") return;
+  if (state.sqLoading) return;
+  if (state.sqSum != null && state.sqPage * 30 >= state.sqSum) return;
+  if (!document.getElementById("sqSentinel")) return;
+  loadMoreSquare(false);
 }
 
 async function renderSquare() {
