@@ -159,7 +159,9 @@ async function showDiscover() {
     const h = div("sect-h"); h.innerHTML = "<h2>新歌速递</h2>";
     right.append(h);
     right.style.cssText = "position:sticky;top:72px;align-self:start";
-    right.append(songTable(newest.value.items || []));
+    const tbl = songTable(newest.value.items || []);
+    tbl.classList.add("compact");
+    right.append(tbl);
   }
 }
 

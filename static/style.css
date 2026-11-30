@@ -3,6 +3,7 @@
 
 /* ── tokens ── */
 :root {
+  color-scheme: dark;
   --bg: #1f1f1f;
   --p1: rgba(255,255,255,.92);
   --p2: rgba(255,255,255,.64);
@@ -163,8 +164,12 @@ a { color: inherit; text-decoration: none; }
   padding: 7px 11px; border: .75px solid var(--circ-border);
   border-radius: 999px; background: var(--circ-bg);
   font-size: 12px; font-weight: 500; color: var(--p1);
-  min-width: 120px;
+  min-width: 120px; color-scheme: dark;
 }
+#qualitySelect option, .st-top select option {
+  background: #1e1e1e; color: #f0f4ff;
+}
+.st-top select { color-scheme: dark; }
 
 /* ── content area ── */
 .content { padding: 0 40px 60px; outline: 0; }
@@ -265,7 +270,7 @@ a { color: inherit; text-decoration: none; }
 .s-idx { text-align: right; font-size: 13px; color: var(--p2); padding-right: 4px; }
 .s-cell { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .s-art { width: 40px; height: 40px; border-radius: var(--r-xs); object-fit: cover; background: var(--glass); flex-shrink: 0; }
-.s-text { min-width: 0; }
+.s-text { min-width: 0; flex: 1; }
 .s-title { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--p1); }
 .s-sub { font-size: 12px; color: var(--p2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
 .s-album { font-size: 13px; color: var(--p2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -273,6 +278,18 @@ a { color: inherit; text-decoration: none; }
 .s-acts { display: flex; gap: 2px; justify-content: flex-end; }
 .ib { width: 28px; height: 28px; border-radius: 6px; font-size: 14px; color: var(--p2); display: grid; place-items: center; transition: background .1s, color .1s; }
 .ib:hover { background: var(--p5); color: var(--p1); }
+
+/* compact table for narrow side columns */
+.song-tbl.compact .song-row {
+  grid-template-columns: 22px minmax(0, 1fr) 34px;
+  height: 46px;
+}
+.song-tbl.compact .s-album,
+.song-tbl.compact .s-time { display: none; }
+.song-tbl.compact .s-art { width: 34px; height: 34px; }
+.song-tbl.compact .s-title { font-size: 12.5px; }
+.song-tbl.compact .s-sub { font-size: 11.5px; }
+.song-tbl.compact .s-acts { display: none; }
 
 /* ── chips / tabs ── */
 .chip-bar { display: flex; gap: 8px; flex-wrap: wrap; padding: 4px 0 16px; }
