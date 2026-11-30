@@ -780,17 +780,22 @@ function bindEvents() {
   document.querySelectorAll("[data-view]").forEach(el => el.addEventListener("click", () => navigate(el.dataset.view)));
 
   // ── shelves: vertical wheel → horizontal scroll (Apple Music behaviour) ──
-  document.addEventListener("wheel", (e) => {
-    const shelf = e.target.closest?.(".shelf");
+  // capture on window so nothing else swallows the event first
+  window.addEventListener("wheel", (e) => {
+    if (!e.target?.closest) return;
+    const shelf = e.target.closest(".shelf");
     if (!shelf) return;
-    if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;      // native horizontal gesture
+    if (Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;      // trackpad horizontal gesture
     if (shelf.scrollWidth <= shelf.clientWidth + 2) return;    // nothing to scroll
-    const atStart = shelf.scrollLeft <= 0;
-    const atEnd = shelf.scrollLeft + shelf.clientWidth >= shelf.scrollWidth - 1;
-    if ((e.deltaY < 0 && atStart) || (e.deltaY > 0 && atEnd)) return; // let page scroll
-    shelf.scrollLeft += e.deltaY;
+    const maxLeft = shelf.scrollWidth - shelf.clientWidth;
+    const atStart = shelf.scrollLeft <= 1;
+    const atEnd = shelf.scrollLeft >= maxLeft - 1;
+    // only hand back to the page when pinned at the corresponding edge
+    if ((e.deltaY < 0 && atStart) || (e.deltaY > 0 && atEnd)) return;
     e.preventDefault();
-  }, { passive: false });
+    e.stopPropagation();
+    shelf.scrollLeft = Math.max(0, Math.min(maxLeft, shelf.scrollLeft + e.deltaY));
+  }, { passive: false, capture: true });
 
   // ── shelves: drag to scroll ──
   document.addEventListener("pointerdown", (e) => {

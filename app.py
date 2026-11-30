@@ -21,7 +21,7 @@ from urllib.parse import urlparse
 
 import requests
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 ROOT = Path(__file__).resolve().parent
@@ -1245,8 +1245,16 @@ def login_page() -> RedirectResponse:
 
 
 @app.get("/")
-def index() -> FileResponse:
-    return FileResponse(ROOT / "templates" / "index.html")
+def index() -> Response:
+    """Serve index.html with cache-busting version on static assets."""
+    html_path = ROOT / "templates" / "index.html"
+    html = html_path.read_text(encoding="utf-8")
+    for asset in ("static/app.js", "static/style.css", "static/blank.svg"):
+        p = ROOT / asset
+        if p.exists():
+            version = str(int(p.stat().st_mtime))
+            html = html.replace(f'"/{asset}"', f'"/{asset}?v={version}"')
+    return HTMLResponse(html, headers={"Cache-Control": "no-cache, must-revalidate"})
 
 
 @app.get("/favicon.ico")
