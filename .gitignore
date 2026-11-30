@@ -1,0 +1,8 @@
+comm.json
+users.db
+qq_cookies.json
+server.out
+server.err
+*.log
+__pycache__/
+.venv/
