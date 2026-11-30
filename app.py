@@ -485,17 +485,41 @@ def radio(n: int = 30) -> Dict[str, Any]:
 
 @app.get("/api/daily")
 def daily(n: int = 30) -> Dict[str, Any]:
-    node = call_api("music.recommend.TrackRelationServer", "GetRadarSong",
-                    {"Page": 1, "ReqType": 0, "FavSongs": [], "EntranceSongs": []})
-    ids = ((node.get("data") or {}).get("RecommendSongIds") or [])[:n]
+    ids: List[Any] = []
+    seen_ids = set()
+    # 1) 雷达推荐（官方日推，通常只有 5 首）
+    for page in (1, 2):
+        node = call_api("music.recommend.TrackRelationServer", "GetRadarSong",
+                        {"Page": page, "ReqType": 0, "FavSongs": [], "EntranceSongs": []})
+        for sid in (node.get("data") or {}).get("RecommendSongIds") or []:
+            if sid not in seen_ids:
+                seen_ids.add(sid)
+                ids.append(sid)
+        if len(ids) >= n:
+            break
 
     def one(sid: Any):
         detail = call_api("music.pf_song_detail_svr", "get_song_detail_yqq", {"song_id": sid})
         return (detail.get("data") or {}).get("track_info") or {}
 
     with ThreadPoolExecutor(max_workers=6) as pool:
-        rows = list(pool.map(one, ids))
-    return {"items": song_items(rows)}
+        rows = list(pool.map(one, ids[:n]))
+    items = song_items(rows)
+
+    # 2) 不足 n 首时用电台补齐
+    if len(items) < n:
+        try:
+            radio_node = call_api("music.radioProxy.MbTrackRadioSvr", "get_radio_track",
+                                  {"id": 99, "num": min(n, 50), "from": 0, "scene": 0,
+                                   "song_ids": [], "ext": {"bluetooth": ""}, "should_count_down": 1})
+            for x in song_items((radio_node.get("data") or {}).get("tracks") or []):
+                if len(items) >= n:
+                    break
+                if x.get("mid") and not any(y.get("mid") == x.get("mid") for y in items):
+                    items.append(x)
+        except Exception:
+            pass
+    return {"items": items[:n]}
 
 
 # ---------------- 我的账号 ----------------

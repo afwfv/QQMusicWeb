@@ -233,9 +233,19 @@ a { color: inherit; text-decoration: none; }
   width: 36px; height: 36px; border-radius: 50%;
   background: var(--circ-bg); border: .75px solid var(--circ-border);
   font-size: 17px; color: var(--p1); display: grid; place-items: center;
-  transition: background var(--transition);
+  transition: background var(--transition); flex-shrink: 0;
 }
 .circ-btn:hover { background: var(--p5); }
+/* secondary pill action */
+.ghost-btn {
+  height: 32px; padding: 0 16px; border-radius: 999px;
+  background: var(--circ-bg); border: .75px solid var(--circ-border);
+  font-size: 13px; font-weight: 500; color: var(--p1);
+  display: inline-flex; align-items: center; gap: 6px;
+  white-space: nowrap; flex-shrink: 0;
+  transition: background var(--transition);
+}
+.ghost-btn:hover { background: var(--p5); }
 .text-btn { font-size: 13px; font-weight: 500; color: var(--key); padding: 6px 2px; }
 
 /* ── song table ── */

@@ -115,8 +115,8 @@ function songTable(songs, currentIdx) {
 function playAllBtns(songs) {
   return [
     btn("▶ 播放全部", "pill-btn sm", () => { if (songs.length) playAt(0, songs); }),
-    btn("⤨ 随机", "circ-btn", () => { if (!songs.length) return; state.queue = songs.slice(); state.shuffle = true; LS.set("shuffle", true); playAt(Math.floor(Math.random() * songs.length), state.queue); }),
-    btn("＋ 加入队列", "circ-btn text-btn", () => { state.queue.push(...songs); saveQ(); toast(`已加入 ${songs.length} 首`); })
+    btn("⤨ 随机", "ghost-btn", () => { if (!songs.length) return; state.queue = songs.slice(); state.shuffle = true; LS.set("shuffle", true); playAt(Math.floor(Math.random() * songs.length), state.queue); }),
+    btn("＋ 加入队列", "ghost-btn", () => { state.queue.push(...songs); saveQ(); toast(`已加入 ${songs.length} 首`); })
   ];
 }
 
