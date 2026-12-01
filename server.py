@@ -645,6 +645,24 @@ def index() -> Response:
     return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
 
 
+@app.get("/api/cover")
+def cover(url: str):
+    """封面代理：让前端能 canvas 取色（y.gtimg.cn 无 CORS 头）。"""
+    from urllib.parse import urlparse
+    host = (urlparse(url).hostname or "")
+    if not any(host.endswith(d) for d in ("gtimg.cn", "qq.com", "y.qq.com")):
+        raise HTTPException(400, "不允许的封面域名")
+    try:
+        up = requests.get(url, headers={"User-Agent": _UA, "Referer": "https://y.qq.com/"},
+                          timeout=20)
+    except Exception as exc:
+        raise HTTPException(502, str(exc))
+    if up.status_code >= 400:
+        raise HTTPException(502, f"封面 {up.status_code}")
+    return Response(content=up.content, media_type=up.headers.get("Content-Type", "image/jpeg"),
+                    headers={"Cache-Control": "public, max-age=86400"})
+
+
 @app.get("/favicon.ico")
 def favicon() -> Response:
     return Response(status_code=204)

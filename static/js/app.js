@@ -326,7 +326,6 @@ function init() {
   navigate("home");
 }
 
-init();
 
 
 // ───────── 歌词皮肤 ─────────
@@ -395,7 +394,7 @@ function themeFromCover(url) {
     } catch { fallback(); }
   };
   im.onerror = fallback;
-  im.src = url;
+  im.src = `/api/cover?url=${encodeURIComponent(url)}`;   // 同源代理，canvas 才能取色
 }
 
 function paintStageArt(art) {
@@ -408,3 +407,5 @@ function paintStageArt(art) {
   if (rf) rf.style.backgroundImage = `url(${art})`;
   themeFromCover(art);
 }
+
+init();
