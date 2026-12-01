@@ -169,11 +169,11 @@ input, select { font: inherit; color: inherit; }
 .chip-bar { display: flex; flex-wrap: wrap; gap: 8px; }
 
 /* ---------- 首页首屏：封面流（coverflow） ---------- */
-.stage-hero { position: relative; padding: 26px 0 6px; }
+.stage-hero { position: relative; padding: 16px 0 2px; }
 .cf {
   position: relative; display: flex; align-items: center; justify-content: center;
   gap: clamp(14px, 2.2vw, 30px);
-  min-height: clamp(210px, 30vh, 300px);
+  min-height: clamp(184px, 26vh, 268px);
 }
 .cf-item {
   position: relative; flex-shrink: 0;
@@ -211,7 +211,7 @@ input, select { font: inherit; color: inherit; }
   background: #fff; color: #0a0c12; font-size: 14px;
 }
 
-.cf-caption { text-align: center; margin-top: clamp(18px, 3vh, 34px); }
+.cf-caption { text-align: center; margin-top: clamp(14px, 2.2vh, 24px); }
 .cf-title {
   margin: 0; font-size: clamp(20px, 2.4vw, 30px); font-weight: 700;
   letter-spacing: -.6px; color: #fff;
