@@ -6,3 +6,13 @@ server.err
 *.log
 __pycache__/
 .venv/
+
+# 本地截图与运行态
+preview-*.png
+skin-*.png
+v5-*.png
+v6-*.png
+folia_state.json
+server.out
+server.err
+
