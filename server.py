@@ -89,6 +89,8 @@ AUTO_ORDER = ["flac", "hires", "320", "128", "aac192", "aac96", "aac48",
 
 app = FastAPI(title="QQMusic Web", version="3.0.0")
 STATIC = ROOT / "static"
+import folia_api  # noqa: E402  （folia 兼容层：qq-music-api 的 HTTP 契约）
+app.include_router(folia_api.router)
 app.mount("/static", StaticFiles(directory=str(STATIC)), name="static")
 
 _http = requests.Session()# CDN 会拒绝非浏览器 UA（自定义 UA 会被判 403/404，误判音质不可用）

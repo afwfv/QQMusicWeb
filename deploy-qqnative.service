@@ -1,0 +1,15 @@
+[Unit]
+Description=QQMusic native backend (App musicu protocol) — folia qq-api drop-in
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/qqweb2
+ExecStart=/usr/bin/python3 /opt/qqweb2/server.py
+Restart=on-failure
+RestartSec=5
+Environment=PORT=3001
+Environment=QQM_QQAPI=
+
+[Install]
+WantedBy=multi-user.target
