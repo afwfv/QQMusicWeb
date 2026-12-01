@@ -148,32 +148,50 @@ export async function openHome() {
   const box = el("div", "");
   setContent(box);
 
-  const head = el("div", "home-head");
-  const hero = el("div", "hero");
-  hero.innerHTML = `<div class="hero-ico">♪</div><div class="hero-title">每日推荐</div>
-    <div class="hero-sub">登录后按你的口味每天更新</div><div class="hero-btn">去听听</div>`;
-  hero.addEventListener("click", () => openDaily());
-  const side = el("div", "home-side");
-  const mk = (ico, title, sub, fn) => {
-    const c = el("div", "side-card");
-    c.innerHTML = `<div class="side-ico">${ico}</div>
-      <div class="side-text"><div class="side-title">${title}</div><div class="side-sub">${sub}</div></div>
-      <div class="side-arrow">›</div>`;
-    c.addEventListener("click", fn);
-    return c;
-  };
-  side.append(
-    mk("▤", "歌单分类", "按语种 / 流派 / 场景找歌单", () => openCategories()),
-    mk("♛", "排行榜", "官方权威榜单", () => openToplists()),
-  );
-  head.append(hero, side);
-  box.append(head);
-
   const [rec, top, fresh] = await Promise.all([
     safe(api.recommendPlaylists(1, 12), { items: [] }),
     safe(api.toplists(), { items: [] }),
     safe(api.newSongs(12), { items: [] }),
   ]);
+
+  const featured = rec.items.slice(0, 5);
+  if (featured.length) {
+    // 首屏：居中大封面 + 左右虚化封面流（folia 的沉浸式构图）
+    const hero = el("section", "stage-hero");
+    const cf = el("div", "cf");
+    const order = [2, 1, 0, 3, 4];
+    order.forEach((idx, pos) => {
+      const item = featured[idx];
+      if (!item) return;
+      const isMain = pos === 2;
+      const far = pos === 0 || pos === 4;
+      const node = el("div", "cf-item " + (isMain ? "main" : "side" + (far ? " far" : "")));
+      node.append(img(item.cover));
+      if (isMain) {
+        const play = el("div", "cf-play");
+        play.append(el("span", null, "▶"));
+        node.append(play);
+        node.addEventListener("click", () => openPlaylist(item.dissid));
+        node.title = item.title;
+      } else {
+        node.addEventListener("click", () => openPlaylist(item.dissid));
+      }
+      cf.append(node);
+    });
+    hero.append(cf);
+
+    const cap = el("div", "cf-caption");
+    const main = featured[0];
+    cap.append(el("h1", "cf-title", main.title || "推荐歌单"));
+    cap.append(el("div", "cf-meta",
+      `${main.nick || "编辑推荐"}${main.songCount ? " · " + main.songCount + " 首" : ""}`));
+    const acts = el("div", "cf-actions");
+    acts.append(btn("播放", "pill-btn sm", () => openPlaylist(main.dissid)));
+    acts.append(btn("查看歌单", "ghost-btn", () => openPlaylist(main.dissid)));
+    cap.append(acts);
+    hero.append(cap);
+    box.append(hero);
+  }
 
   if (rec.items.length) {
     box.append(sectionTitle("推荐歌单"));
