@@ -114,9 +114,9 @@ function bindPlayer() {
   $("stNext").addEventListener("click", () => P.next());
   $("stPrev").addEventListener("click", () => P.prev());
   $("stProg").addEventListener("input", (e) => P.seek(Number(e.target.value)));
-  $("themeSelect").addEventListener("change", (e) => {
-    $("stage").dataset.theme = e.target.value;
-    localStorage.setItem("stageTheme", e.target.value);
+  // 歌词皮肤：APK assets/effects 里是 GLSL 包（none/ass/shiguang10s），这里用 CSS 复刻观感
+  document.querySelectorAll(".skin").forEach((b) => {
+    b.addEventListener("click", () => applySkin(b.dataset.skin));
   });
 
   P.on("track", (song) => {
@@ -128,6 +128,7 @@ function bindPlayer() {
     $("pCover").src = art;
     $("stCover").src = art;
     $("stBg").style.backgroundImage = `url(${art})`;
+    paintStageArt(art);
     $("stTitle").textContent = song ? song.name : "—";
     $("stArtist").textContent = song ? `${song.singer || ""}${song.album ? " · " + song.album : ""}` : "";
     $("favBtn").textContent = P.isFav(song) ? "♥" : "♡";
@@ -312,8 +313,7 @@ function init() {
     o.value = v; o.textContent = label;
     $("qualitySelect").append(o);
   });
-  $("stage").dataset.theme = localStorage.getItem("stageTheme") || "fume";
-  $("themeSelect").value = $("stage").dataset.theme;
+  applySkin(localStorage.getItem("stageSkin") || "glow");
   $("qualitySelect").value = P.state.quality;
   $("vol").value = Math.round(P.state.volume * 100);
   P.audio.volume = P.state.volume;
@@ -327,3 +327,84 @@ function init() {
 }
 
 init();
+
+
+// ───────── 歌词皮肤 ─────────
+const SKINS = ["none", "ass", "shiguang", "glow", "flow", "star", "vinyl", "mirror"];
+
+function ensureStageLayers() {
+  const st = $("stage");
+  if (!st) return;
+  if (!st.querySelector(".st-sky")) {
+    const sky = document.createElement("div");
+    sky.className = "st-sky";
+    st.insertBefore(sky, st.firstChild);
+  }
+  if (!st.querySelector(".st-disc")) {
+    const disc = document.createElement("div");
+    disc.className = "st-disc";
+    st.insertBefore(disc, st.firstChild);
+  }
+  if (!st.querySelector(".st-reflect")) {
+    const rf = document.createElement("div");
+    rf.className = "st-reflect";
+    st.append(rf);
+  }
+}
+
+function applySkin(name) {
+  const st = $("stage");
+  if (!st) return;
+  const skin = SKINS.includes(name) ? name : "glow";
+  st.dataset.skin = skin;
+  localStorage.setItem("stageSkin", skin);
+  document.querySelectorAll(".skin").forEach((b) => {
+    const on = b.dataset.skin === skin;
+    b.classList.toggle("active", on);
+    b.setAttribute("aria-selected", on ? "true" : "false");
+  });
+  ensureStageLayers();
+}
+
+/** 从封面取主色，写入 --ly-accent（跨域失败时退回默认蓝） */
+function themeFromCover(url) {
+  const st = $("stage");
+  if (!st) return;
+  const fallback = () => st.style.setProperty("--ly-accent", "#7aa2ff");
+  if (!url) return fallback();
+  const im = new Image();
+  im.crossOrigin = "anonymous";
+  im.onload = () => {
+    try {
+      const c = document.createElement("canvas");
+      c.width = c.height = 24;
+      const ctx = c.getContext("2d", { willReadFrequently: true });
+      ctx.drawImage(im, 0, 0, 24, 24);
+      const d = ctx.getImageData(0, 0, 24, 24).data;
+      let r = 0, g = 0, b = 0, n = 0;
+      for (let i = 0; i < d.length; i += 4) {
+        const mx = Math.max(d[i], d[i + 1], d[i + 2]);
+        const mn = Math.min(d[i], d[i + 1], d[i + 2]);
+        if (mx - mn < 12 || mx < 40) continue;   // 跳过灰/暗像素
+        r += d[i]; g += d[i + 1]; b += d[i + 2]; n++;
+      }
+      if (!n) return fallback();
+      r = Math.round(r / n); g = Math.round(g / n); b = Math.round(b / n);
+      const k = 1.35, lift = (v) => Math.min(255, Math.round(v * k + 18));
+      st.style.setProperty("--ly-accent", `rgb(${lift(r)}, ${lift(g)}, ${lift(b)})`);
+    } catch { fallback(); }
+  };
+  im.onerror = fallback;
+  im.src = url;
+}
+
+function paintStageArt(art) {
+  const st = $("stage");
+  if (!st) return;
+  ensureStageLayers();
+  const disc = st.querySelector(".st-disc");
+  const rf = st.querySelector(".st-reflect");
+  if (disc) disc.style.backgroundImage = `url(${art})`;
+  if (rf) rf.style.backgroundImage = `url(${art})`;
+  themeFromCover(art);
+}

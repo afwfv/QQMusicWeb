@@ -96,10 +96,16 @@
   <div id="stBg" class="st-bg"></div>
   <div class="st-mask"></div>
   <div class="st-top">
-    <select id="themeSelect" aria-label="主题">
-      <option value="fume">浮名</option><option value="lumi">流光</option>
-      <option value="tilt">倾诉</option><option value="mirror">镜台</option>
-    </select>
+    <div class="skin-bar" role="tablist" aria-label="歌词皮肤">
+      <button class="skin" data-skin="none" role="tab" aria-selected="false">无</button>
+      <button class="skin" data-skin="ass" role="tab" aria-selected="false">默认</button>
+      <button class="skin" data-skin="shiguang" role="tab" aria-selected="false">时光</button>
+      <button class="skin active" data-skin="glow" role="tab" aria-selected="true">浮名</button>
+      <button class="skin" data-skin="flow" role="tab" aria-selected="false">流光</button>
+      <button class="skin" data-skin="star" role="tab" aria-selected="false">星夜</button>
+      <button class="skin" data-skin="vinyl" role="tab" aria-selected="false">胶片</button>
+      <button class="skin" data-skin="mirror" role="tab" aria-selected="false">镜台</button>
+    </div>
     <button class="st-close" id="stClose" aria-label="关闭">×</button>
   </div>
   <div class="st-body">
