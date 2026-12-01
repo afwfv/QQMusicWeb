@@ -107,6 +107,7 @@ function bindPlayer() {
     if (P.current()) P.load(!P.audio.paused, true);
   });
   $("stageBtn").addEventListener("click", openStage);
+  $("lyricBtn")?.addEventListener("click", openStage);
   $("pCover").addEventListener("click", openStage);
   $("stClose").addEventListener("click", closeStage);
   $("stPlay").addEventListener("click", () => P.toggle());
@@ -195,31 +196,33 @@ function updateLyrics(t) {
 }
 function openStage() {
   if (!P.current()) { toast("先播放一首歌"); return; }
-  $("stage").classList.add("open");
-  $("stage").setAttribute("aria-hidden", "false");
+  const d = $("stage");
+  if (d && !d.open) d.showModal();          // 原生 modal：焦点、Esc、top layer 全由浏览器管
 }
 function closeStage() {
-  $("stage").classList.remove("open");
-  $("stage").setAttribute("aria-hidden", "true");
+  const d = $("stage");
+  if (d?.open) d.close();
 }
 
 // ───────── 登录 ─────────
-function openModal(id) { $(id).classList.add("open"); $(id).setAttribute("aria-hidden", "false"); }
-function closeModal(id) {
-  $(id).classList.remove("open");
-  $(id).setAttribute("aria-hidden", "true");
-  if (id === "qrModal") { clearInterval(state.qrTimer); state.qrTimer = null; }
+function closeQr() {
+  const d = $("qrDialog");
+  if (d?.open) d.close();
+  clearInterval(state.qrTimer);
+  state.qrTimer = null;
 }
 
 async function genQr() {
   const ch = state.qrChannel;
   $("qrMsg").textContent = "生成中…";
-  $("qrImg").style.display = "none";
+  $("qrImg").hidden = true;
+  $("qrPlaceholder").hidden = false;
   clearInterval(state.qrTimer);
   try {
     const d = await api.qrStart(ch);
     $("qrImg").src = d.png;
-    $("qrImg").style.display = "block";
+    $("qrImg").hidden = false;
+    $("qrPlaceholder").hidden = true;
     const hint = { qqmusic: "QQ 音乐 App", qq: "手机 QQ", wechat: "微信" }[ch] || ch;
     $("qrMsg").textContent = `用 ${hint} 扫码，然后在手机上确认`;
     state.qrTimer = setInterval(async () => {
@@ -228,7 +231,7 @@ async function genQr() {
         clearInterval(state.qrTimer);
         $("qrMsg").textContent = "✅ 登录成功";
         await refreshUser();
-        setTimeout(() => { closeModal("qrModal"); navigate(state.view); }, 800);
+        setTimeout(() => { closeQr(); navigate(state.view); }, 800);
       } else if (r.state === "scanned") {
         $("qrMsg").textContent = "📱 已扫码，请在手机上点「确认」";
       } else if (["expired", "error"].includes(r.state)) {
@@ -275,8 +278,8 @@ function bindShell() {
     if (!e.target.closest(".search-wrap")) $("suggestions").classList.remove("open");
   });
 
+  $("qrDialog").addEventListener("close", () => clearInterval(state.qrTimer));
   $("qrOpenBtn").addEventListener("click", async () => {
-    openModal("qrModal");
     const c = await safe(api.qrChannels(), { online: false, channels: [] });
     if (!c.online) $("qrMsg").textContent = "登录后端离线";
     else document.querySelectorAll(".qr-ch").forEach((b) => {
@@ -292,16 +295,14 @@ function bindShell() {
     });
   });
   $("genQrBtn").addEventListener("click", genQr);
-  document.querySelectorAll("[data-close]").forEach((n) => {
-    n.addEventListener("click", () => closeModal(n.dataset.close));
-  });
+  // 关闭按钮走 <form method="dialog">，无需 JS
 
   document.addEventListener("keydown", (e) => {
     if (e.code === "Space" && !["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName)) {
       e.preventDefault();
       P.toggle();
     }
-    if (e.key === "Escape") { closeStage(); closeModal("qrModal"); }
+    if (e.key === "Escape") closeStage();
   });
 }
 
