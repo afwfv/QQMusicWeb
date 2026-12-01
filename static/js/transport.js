@@ -26,7 +26,8 @@ export const api = {
 
   // 歌曲
   song: (mid) => req("/api/song", { mid }),
-  url: (mid) => req("/api/url", { mid }),
+  url: (mid, quality = "auto") => req("/api/url", { mid, quality }),
+  qualities: (mid) => req("/api/qualities", { mid }),
   lyric: (mid) => req("/api/lyric", { mid }),
   stream: (url) => `/stream?url=${encodeURIComponent(url)}`,
 

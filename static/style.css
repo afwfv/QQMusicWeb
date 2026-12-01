@@ -793,3 +793,8 @@ input[type=range]::-webkit-slider-thumb {
 .pr-sep { color: #c3c8d2; font-size: 11px; }
 .ctl button.on { color: var(--blue); }
 .ck-line.online { color: var(--blue); }
+
+.q-badge { font-size: 10.5px; color: var(--blue); background: var(--blue-soft); padding: 2px 7px; border-radius: 6px; margin-left: 6px; white-space: nowrap; }
+.q-badge:empty { display: none; }
+.q-badge.fallback { color: #b26a00; background: rgba(255,160,0,.12); }
+

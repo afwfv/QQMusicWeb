@@ -72,3 +72,20 @@ qqdevice.py          adb 手机端辅助
 ## 说明
 
 歌曲能否播放及可用音质由账号权益与歌曲版权决定；本项目不绕过服务端限制。
+
+## 数据引擎：App 原生协议（qqapp.py）
+
+所有接口**不再代理第三方 Node 服务**，直接按 QQ 音乐 App 的 `musicu.fcg` 协议实现：
+
+| 层 | 文件 | 职责 |
+|---|---|---|
+| 协议 | `qqmusic_sdk.py` + `mer_calc.py` | MER sign/mask、TEA-ECB、zlib 帧、`M-Encoding: m1` |
+| 适配 | `qqapp.py` | module/method 映射 + 字段归一化 |
+| 登录 | `qqqr.py` | CreateQRCode(ct=23) + MQTT5 订阅 + Login 换票 |
+| 站点 | `server.py` | FastAPI 路由，全部调用 `qqapp` |
+
+接口 → 原生方法对照见 `qqapp.py` 顶部注释。唯一例外：`/api/mv/url`
+（App 的 `GetMvUrl` 实测 500003），回退到 `QQM_QQAPI` 指向的服务。
+
+音质：`/api/url` 支持 18 档（母带/全景声/DTS/Hi-Res/FLAC/OGG/AAC…），
+文件名用 **media_mid**（不是 songmid）。

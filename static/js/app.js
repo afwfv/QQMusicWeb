@@ -5,7 +5,14 @@ import * as V from "./views.js";
 
 const { $, el, btn, toast } = V;
 const QUALITIES = [
-  ["auto", "自动"], ["flac", "无损"], ["320", "320k"], ["128", "128k"],
+  ["auto", "自动（最高可用）"],
+  ["master", "臻品母带"], ["atmos2", "臻品全景声"], ["atmos51", "全景声 5.1"],
+  ["atmos71", "全景声 7.1"], ["dolby", "杜比全景声"], ["dts", "DTS:X"],
+  ["aicodec", "AICodec"], ["hires", "Hi-Res"], ["flac", "FLAC 无损"],
+  ["ape", "APE 无损"], ["ogg640", "OGG 640k"], ["ogg320", "OGG 320k"],
+  ["ogg192", "OGG 192k"], ["ogg96", "OGG 96k"], ["320", "MP3 320k"],
+  ["128", "MP3 128k"], ["aac192", "AAC 192k"], ["aac96", "AAC 96k"],
+  ["aac48", "AAC 48k"],
 ];
 
 const state = {
@@ -96,8 +103,8 @@ function bindPlayer() {
     toast({ all: "列表循环", one: "单曲循环", off: "顺序播放" }[next]);
   });
   $("qualitySelect").addEventListener("change", (e) => {
-    localStorage.setItem("quality", JSON.stringify(e.target.value));
-    if (P.current()) P.load(!P.audio?.paused, true);
+    P.setQuality(e.target.value);
+    if (P.current()) P.load(!P.audio.paused, true);
   });
   $("stageBtn").addEventListener("click", openStage);
   $("pCover").addEventListener("click", openStage);
@@ -143,6 +150,14 @@ function bindPlayer() {
     const g = playing ? "⏸" : "▶";
     $("playBtn").textContent = g;
     $("stPlay").textContent = g;
+  });
+  P.on("quality", (info) => {
+    const badge = $("qBadge");
+    if (!badge) return;
+    badge.textContent = info && info.quality_name ? info.quality_name : "";
+    badge.title = info && info.fallback
+      ? `所选音质不可用，已降级到 ${info.quality_name}` : "";
+    badge.classList.toggle("fallback", !!(info && info.fallback));
   });
   P.on("error", (msg) => toast(msg));
 }
@@ -298,6 +313,7 @@ function init() {
   });
   $("stage").dataset.theme = localStorage.getItem("stageTheme") || "fume";
   $("themeSelect").value = $("stage").dataset.theme;
+  $("qualitySelect").value = P.state.quality;
   $("vol").value = Math.round(P.state.volume * 100);
   P.audio.volume = P.state.volume;
   $("repeatBtn").textContent = { all: "↻", one: "↻1", off: "→" }[P.state.repeat];

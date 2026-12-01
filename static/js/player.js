@@ -13,6 +13,7 @@ export const state = {
   queue: LS.get("queue", []),
   index: LS.get("index", -1),
   volume: LS.get("volume", 0.8),
+  quality: LS.get("quality", "auto"),
   repeat: LS.get("repeat", "all"),
   shuffle: LS.get("shuffle", false),
   favs: LS.get("favs", []),
@@ -73,7 +74,7 @@ export async function load(autoplay = true, keepPosition = false) {
   const resumeAt = keepPosition ? audio.currentTime : 0;
   emit("loading", song);
   try {
-    const info = await api.url(song.mid);
+    const info = await api.url(song.mid, state.quality);
     if (!info.ok || !info.url) {
       emit("error", info.error || "没有可用播放地址");
       return;
@@ -89,6 +90,7 @@ export async function load(autoplay = true, keepPosition = false) {
       try { await audio.play(); } catch { /* 浏览器需要手势 */ }
     }
     addRecent(song);
+    emit("quality", info);
     emit("track", song);
     emit("ready", song);
   } catch (e) {
@@ -132,6 +134,11 @@ export function seek(fraction1000) {
   if (audio.duration && isFinite(audio.duration)) {
     audio.currentTime = audio.duration * fraction1000 / 1000;
   }
+}
+
+export function setQuality(q) {
+  state.quality = q;
+  LS.set("quality", q);
 }
 
 export function setVolume(v) {
